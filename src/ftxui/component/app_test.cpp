@@ -13,10 +13,11 @@
 #include "ftxui/component/loop.hpp"
 #include "ftxui/dom/elements.hpp"  // for text, Element
 
-#if defined(__unix__)
+#if !defined(_WIN32)
 #include <fcntl.h>
 #include <unistd.h>
 #include <array>
+#include <cerrno>
 #include <cstdio>
 #include <functional>  // for function
 #include <iostream>    // for cout, flush
@@ -549,6 +550,105 @@ TEST(App, SynchronizedOutput) {
   }
 #endif
 }
+
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
+TEST(App, EscapeTimesOutAfterPipeHangup) {
+  std::vector<Event> events;
+  size_t count_before_timeout = 0;
+  size_t count_after_timeout = 0;
+  ssize_t written = -1;
+  int close_result = -1;
+  {
+    std::cout << std::flush;
+    std::fflush(stdout);
+
+    struct ScopedStdio {
+      int saved_stdin = -1;
+      int saved_stdout = -1;
+      int write_fd = -1;
+      bool stdin_redirected = false;
+      bool stdout_redirected = false;
+
+      static void Restore(bool redirected, int saved_fd, int target_fd) {
+        if (redirected) {
+          if (saved_fd >= 0) {
+            dup2(saved_fd, target_fd);
+          } else {
+            close(target_fd);
+          }
+        }
+        if (saved_fd >= 0) {
+          close(saved_fd);
+        }
+      }
+
+      ~ScopedStdio() {
+        std::cout << std::flush;
+        std::fflush(stdout);
+        if (write_fd >= 0) {
+          close(write_fd);
+        }
+        Restore(stdin_redirected, saved_stdin, STDIN_FILENO);
+        Restore(stdout_redirected, saved_stdout, STDOUT_FILENO);
+      }
+    } stdio;
+
+    stdio.saved_stdin = fcntl(STDIN_FILENO, F_DUPFD, 3);
+    ASSERT_TRUE(stdio.saved_stdin >= 0 || errno == EBADF);
+    stdio.saved_stdout = fcntl(STDOUT_FILENO, F_DUPFD, 3);
+    ASSERT_TRUE(stdio.saved_stdout >= 0 || errno == EBADF);
+
+    std::array<int, 2> fds = {-1, -1};
+    ASSERT_EQ(0, pipe(fds.data()));
+    stdio.write_fd = fcntl(fds[1], F_DUPFD, 3);
+    close(fds[1]);
+    stdio.stdin_redirected = (dup2(fds[0], STDIN_FILENO) == STDIN_FILENO);
+    if (fds[0] != STDIN_FILENO) {
+      close(fds[0]);
+    }
+    ASSERT_GE(stdio.write_fd, 3);
+    ASSERT_TRUE(stdio.stdin_redirected);
+
+    const int devnull = open("/dev/null", O_WRONLY);
+    ASSERT_GE(devnull, 0);
+    stdio.stdout_redirected = (dup2(devnull, STDOUT_FILENO) == STDOUT_FILENO);
+    if (devnull != STDOUT_FILENO) {
+      close(devnull);
+    }
+    ASSERT_TRUE(stdio.stdout_redirected);
+
+    auto component =
+        CatchEvent(Renderer([] { return text(""); }), [&](const Event& event) {
+          events.push_back(event);
+          return true;
+        });
+    auto screen = App::FixedSize(1, 1);
+    screen.HandlePipedInput(false);
+    Loop loop(&screen, component);
+
+    written = write(stdio.write_fd, "\x1B", 1);
+    loop.RunOnce();
+    count_before_timeout = events.size();
+
+    // poll() keeps reporting POLLHUP, but read() returns no bytes.
+    close_result = close(stdio.write_fd);
+    stdio.write_fd = -1;
+    std::this_thread::sleep_for(std::chrono::milliseconds(51));
+    loop.RunOnce();
+    count_after_timeout = events.size();
+
+    loop.RunOnce();
+  }
+
+  ASSERT_EQ(1, written);
+  EXPECT_EQ(0, close_result);
+  EXPECT_EQ(0u, count_before_timeout);
+  ASSERT_EQ(1u, count_after_timeout);
+  ASSERT_EQ(1u, events.size());
+  EXPECT_EQ(Event::Escape, events[0]);
+  EXPECT_FALSE(events[0].is_character());
+}
+#endif
 
 TEST(App, MoveConstructor) {
   auto screen = App::FixedSize(10, 10);

@@ -4,6 +4,7 @@
 #ifndef FTXUI_COMPONENT_TERMINAL_INPUT_PARSER
 #define FTXUI_COMPONENT_TERMINAL_INPUT_PARSER
 
+#include <chrono>
 #include <functional>
 #include <string>  // for string
 #include <vector>  // for vector
@@ -17,7 +18,7 @@ struct Event;
 class TerminalInputParser {
  public:
   explicit TerminalInputParser(std::function<void(Event)> out);
-  void Timeout(int time);
+  void Timeout(std::chrono::steady_clock::duration time_since_last_byte);
   void Add(char c);
 
  private:
@@ -88,7 +89,6 @@ class TerminalInputParser {
 
   std::function<void(Event)> out_;
   int position_ = -1;
-  int timeout_ = 0;
   std::string pending_;
 };
 
