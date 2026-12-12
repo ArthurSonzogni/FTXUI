@@ -83,7 +83,8 @@
       const stdoutBuffer = [];
       const stderrBuffer = [];
 
-      const stdin = () => stdinBuffer.shift() || 0;
+      // Emscripten treats undefined as no input yet and 0 as a NUL byte.
+      const stdin = () => stdinBuffer.shift();
       const stdout = (code) => {
         if (code === 0) {
           if (statusEl.style.display !== 'none') {

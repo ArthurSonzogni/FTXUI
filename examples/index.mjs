@@ -46,7 +46,8 @@ const stdout_buffer = [];
 const stderr_buffer = [];
 
 const stdin = () => {
-  return stdin_buffer.shift() || 0;
+  // Emscripten treats undefined as no input yet and 0 as a NUL byte.
+  return stdin_buffer.shift();
 }
 
 const stdout = code => {
