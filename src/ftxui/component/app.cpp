@@ -1389,9 +1389,13 @@ void App::Internal::Signal(int signal) {
 }
 
 size_t App::Internal::FetchTerminalEvents() {
-  const auto check_timeout = [this] {
-    terminal_input_parser.Timeout(std::chrono::steady_clock::now() -
-                                  last_char_time);
+  const auto update_timeout = [this](bool received_input) {
+    const auto now = std::chrono::steady_clock::now();
+    if (received_input) {
+      last_char_time = now;
+    } else {
+      terminal_input_parser.Timeout(now - last_char_time);
+    }
   };
 
 #if defined(_WIN32)
@@ -1417,12 +1421,8 @@ size_t App::Internal::FetchTerminalEvents() {
     return records;
   };
 
-  auto records = get_input_records();
-  if (records.empty()) {
-    check_timeout();
-    return 0;
-  }
-  last_char_time = std::chrono::steady_clock::now();
+  const auto records = get_input_records();
+  bool received_input = false;
 
   // Convert the input events to FTXUI events.
   // For each event, we call the terminal input parser to convert it to
@@ -1444,6 +1444,7 @@ size_t App::Internal::FetchTerminalEvents() {
         }
         for (auto it : to_string(wstring)) {
           terminal_input_parser.Add(it);
+          received_input = true;
         }
         wstring.clear();
       } break;
@@ -1457,17 +1458,17 @@ size_t App::Internal::FetchTerminalEvents() {
         break;
     }
   }
+  update_timeout(received_input);
   return records.size();
 #elif defined(__EMSCRIPTEN__)
   // Read chars from the terminal.
   // We configured it to be non blocking.
   std::array<char, 4096> out{};
   const ssize_t l = read(STDIN_FILENO, out.data(), out.size());
+  update_timeout(l > 0);
   if (l <= 0) {
-    check_timeout();
     return 0;
   }
-  last_char_time = std::chrono::steady_clock::now();
 
   // Convert the chars to events.
   for (ssize_t i = 0; i < l; ++i) {
@@ -1478,10 +1479,9 @@ size_t App::Internal::FetchTerminalEvents() {
   struct pollfd pfd = {tty_fd_, POLLIN, 0};
   const int poll_result = poll(&pfd, 1, 0);
   if (poll_result <= 0) {
-    check_timeout();
+    update_timeout(false);
     return 0;
   }
-  last_char_time = std::chrono::steady_clock::now();
 
   // Drain the available input, so that bursts (e.g. fast mouse wheel
   // scrolling) do not accumulate across frames. The total is bounded to keep
@@ -1506,6 +1506,7 @@ size_t App::Internal::FetchTerminalEvents() {
       break;
     }
   }
+  update_timeout(total > 0);
   return total;
 #endif
 }
