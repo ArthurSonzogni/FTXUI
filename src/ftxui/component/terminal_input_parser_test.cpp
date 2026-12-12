@@ -1,6 +1,7 @@
 // Copyright 2020 Arthur Sonzogni. All rights reserved.
 // Use of this source code is governed by the MIT license that can be found in
 // the LICENSE file.
+#include <chrono>
 #include <ftxui/component/mouse.hpp>  // for Mouse, Mouse::Left, Mouse::Middle, Mouse::Pressed, Mouse::Released, Mouse::Right
 #include <functional>                 // for function
 #include <initializer_list>           // for initializer_list
@@ -13,6 +14,7 @@
 
 // NOLINTBEGIN
 namespace ftxui {
+using namespace std::chrono_literals;
 
 // Test char |c| to are trivially converted into |Event::Character(c)|.
 TEST(Event, Character) {
@@ -52,7 +54,7 @@ TEST(Event, EscapeKeyNotEnoughWait) {
   auto parser = TerminalInputParser(
       [&](Event event) { received_events.push_back(std::move(event)); });
   parser.Add('');
-  parser.Timeout(49);
+  parser.Timeout(49ms);
 
   EXPECT_TRUE(received_events.empty());
 }
@@ -62,10 +64,41 @@ TEST(Event, EscapeKeyEnoughWait) {
   auto parser = TerminalInputParser(
       [&](Event event) { received_events.push_back(std::move(event)); });
   parser.Add('');
-  parser.Timeout(50);
+  parser.Timeout(10ms);
+  parser.Timeout(49ms);
+  EXPECT_TRUE(received_events.empty());
 
-  EXPECT_EQ(1u, received_events.size());
+  parser.Timeout(50ms);
+  ASSERT_EQ(1u, received_events.size());
   EXPECT_EQ(received_events[0], Event::Escape);
+}
+
+TEST(Event, ArrowKeySplitAcrossPolls) {
+  std::vector<Event> received_events;
+  auto parser = TerminalInputParser(
+      [&](Event event) { received_events.push_back(std::move(event)); });
+  parser.Add('\x1B');
+  parser.Timeout(17ms);
+  parser.Timeout(34ms);
+  parser.Add('[');
+  parser.Add('A');
+
+  ASSERT_EQ(1u, received_events.size());
+  EXPECT_EQ(Event::ArrowUp, received_events[0]);
+}
+
+TEST(Event, UTF8CharacterSplitAcrossPolls) {
+  std::vector<Event> received_events;
+  auto parser = TerminalInputParser(
+      [&](Event event) { received_events.push_back(std::move(event)); });
+  parser.Add('\xC3');
+  parser.Timeout(25ms);
+  parser.Timeout(25ms);
+  parser.Add('\xA9');
+
+  ASSERT_EQ(1u, received_events.size());
+  ASSERT_TRUE(received_events[0].is_character());
+  EXPECT_EQ("\xC3\xA9", received_events[0].character());
 }
 
 TEST(Event, EscapeFast) {
@@ -76,7 +109,7 @@ TEST(Event, EscapeFast) {
   parser.Add('a');
   parser.Add('');
   parser.Add('b');
-  parser.Timeout(49);
+  parser.Timeout(49ms);
 
   EXPECT_EQ(2u, received_events.size());
   EXPECT_EQ(received_events[0], Event::AltA);
@@ -110,12 +143,28 @@ TEST(Event, RepeatedEscapeKey) {
   for (const char c : {'\x1B', '\x1B', '\x1B'}) {
     parser.Add(c);
   }
-  parser.Timeout(50);
+  parser.Timeout(50ms);
 
   ASSERT_EQ(3u, received_events.size());
   EXPECT_EQ(Event::Escape, received_events[0]);
   EXPECT_EQ(Event::Escape, received_events[1]);
   EXPECT_EQ(Event::Escape, received_events[2]);
+}
+
+TEST(Event, TruncatedCSITimesOutOnce) {
+  std::vector<Event> received_events;
+  auto parser = TerminalInputParser(
+      [&](Event event) { received_events.push_back(std::move(event)); });
+  parser.Add('\x1B');
+  parser.Add('[');
+  parser.Timeout(51ms);
+
+  ASSERT_EQ(1u, received_events.size());
+  EXPECT_EQ(Event::Special("\x1B["), received_events[0]);
+  EXPECT_FALSE(received_events[0].is_character());
+
+  parser.Timeout(68ms);
+  EXPECT_EQ(1u, received_events.size());
 }
 
 // An escape sequence interrupted in the middle must not eat the ESC starting

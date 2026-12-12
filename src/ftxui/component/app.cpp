@@ -1389,6 +1389,11 @@ void App::Internal::Signal(int signal) {
 }
 
 size_t App::Internal::FetchTerminalEvents() {
+  const auto check_timeout = [this] {
+    terminal_input_parser.Timeout(std::chrono::steady_clock::now() -
+                                  last_char_time);
+  };
+
 #if defined(_WIN32)
   auto get_input_records = [&]() -> std::vector<INPUT_RECORD> {
     // Check if there is input in the console.
@@ -1413,11 +1418,8 @@ size_t App::Internal::FetchTerminalEvents() {
   };
 
   auto records = get_input_records();
-  if (records.size() == 0) {
-    const auto timeout = std::chrono::steady_clock::now() - last_char_time;
-    const size_t timeout_microseconds =
-        std::chrono::duration_cast<std::chrono::microseconds>(timeout).count();
-    terminal_input_parser.Timeout(timeout_microseconds);
+  if (records.empty()) {
+    check_timeout();
     return 0;
   }
   last_char_time = std::chrono::steady_clock::now();
@@ -1462,10 +1464,7 @@ size_t App::Internal::FetchTerminalEvents() {
   std::array<char, 4096> out{};
   const ssize_t l = read(STDIN_FILENO, out.data(), out.size());
   if (l <= 0) {
-    const auto timeout = std::chrono::steady_clock::now() - last_char_time;
-    const size_t timeout_microseconds =
-        std::chrono::duration_cast<std::chrono::microseconds>(timeout).count();
-    terminal_input_parser.Timeout(timeout_microseconds);
+    check_timeout();
     return 0;
   }
   last_char_time = std::chrono::steady_clock::now();
@@ -1479,10 +1478,7 @@ size_t App::Internal::FetchTerminalEvents() {
   struct pollfd pfd = {tty_fd_, POLLIN, 0};
   const int poll_result = poll(&pfd, 1, 0);
   if (poll_result <= 0) {
-    const auto timeout = std::chrono::steady_clock::now() - last_char_time;
-    const size_t timeout_ms =
-        std::chrono::duration_cast<std::chrono::milliseconds>(timeout).count();
-    terminal_input_parser.Timeout(static_cast<int>(timeout_ms));
+    check_timeout();
     return 0;
   }
   last_char_time = std::chrono::steady_clock::now();

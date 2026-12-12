@@ -5,6 +5,11 @@ Next
 ====
 
 ### Component
+- Bugfix: Frequent polling could split an arrow key or a UTF-8 character
+  arriving in multiple reads. A lone Escape now times out on the first poll
+  that reads no input bytes at least 50 ms after the last byte. This can
+  make Escape feel slower, especially on Windows and WebAssembly. Pressing
+  Escape followed by `a` before the timeout is processed can produce Alt+A.
 - Bugfix: Calling `Loop` several times on the same `App` drew the new frame
   over the previous one, leaving parts of it on screen. The new frame is now
   drawn below. A nested app that exits, or is suspended, before drawing

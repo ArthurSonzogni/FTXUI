@@ -3,6 +3,7 @@
 // the LICENSE file.
 #include "ftxui/component/terminal_input_parser.hpp"
 
+#include <chrono>
 #include <cstdint>                    // for uint32_t
 #include <ftxui/component/mouse.hpp>  // for Mouse, Mouse::Button, Mouse::Motion
 #include <functional>                 // for std::function
@@ -98,21 +99,16 @@ const std::map<std::string, std::string> g_uniformize = {
 TerminalInputParser::TerminalInputParser(std::function<void(Event)> out)
     : out_(std::move(out)) {}
 
-void TerminalInputParser::Timeout(int time) {
-  timeout_ += time;
-  const int timeout_threshold = 50;
-  if (timeout_ < timeout_threshold) {
-    return;
-  }
-  timeout_ = 0;
-  if (!pending_.empty()) {
+void TerminalInputParser::Timeout(
+    std::chrono::steady_clock::duration time_since_last_byte) {
+  if (!pending_.empty() &&
+      time_since_last_byte >= std::chrono::milliseconds(50)) {
     Send(SPECIAL);
   }
 }
 
 void TerminalInputParser::Add(char c) {
   pending_ += c;
-  timeout_ = 0;
   position_ = -1;
   Send(Parse());
 }
