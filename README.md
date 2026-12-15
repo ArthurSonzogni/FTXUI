@@ -408,6 +408,7 @@ Feel free to add your projects here:
 - [simpPRU](https://github.com/VedantParanjape/simpPRU)
 - [sweeper](https://www.thomthom.net/thoughts/2026/01/sweeper-a-hat-tip-to-the-simple-fun-games/) ([Play web version :heart:](https://games.evilsoftwareempire.com/sweeper/play/))
 - [tabdeeli](https://github.com/typon/tabdeeli)
+- [TEngine](https://github.com/YedTheEmo/tengine)
 - [terminal-rain](https://github.com/Oakamoore/terminal-rain)
 - [tic-tac-toe](https://github.com/birland/tic-tac-toe)
 - [tiles](https://github.com/tusharpm/tiles)
