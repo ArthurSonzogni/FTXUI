@@ -169,5 +169,35 @@ TEST(CanvasTest, TransparentBackgroundClipped) {
   EXPECT_EQ(screen.ToString(), "Ay");
 }
 
+TEST(CanvasTest, DrawBlockOffAndToggleQuadrants) {
+  // The top-right and bottom-left quadrants must be the same ones
+  // DrawBlockOn draws, not each other's.
+  {
+    Canvas c(4, 8);
+    c.DrawBlockOn(1, 0);  // Top-right.
+    EXPECT_EQ(c.GetCell(0, 0).character, "▝");
+    c.DrawBlockOff(1, 0);
+    EXPECT_EQ(c.GetCell(0, 0).character, " ");
+  }
+  {
+    Canvas c(4, 8);
+    c.DrawBlockOn(0, 2);  // Bottom-left.
+    EXPECT_EQ(c.GetCell(0, 0).character, "▖");
+    c.DrawBlockOff(0, 2);
+    EXPECT_EQ(c.GetCell(0, 0).character, " ");
+  }
+  {
+    Canvas c(4, 8);
+    c.DrawBlockToggle(1, 0);
+    EXPECT_EQ(c.GetCell(0, 0).character, "▝");
+    c.DrawBlockToggle(1, 0);
+    EXPECT_EQ(c.GetCell(0, 0).character, " ");
+    c.DrawBlockToggle(0, 2);
+    EXPECT_EQ(c.GetCell(0, 0).character, "▖");
+    c.DrawBlockToggle(0, 2);
+    EXPECT_EQ(c.GetCell(0, 0).character, " ");
+  }
+}
+
 }  // namespace ftxui
 // NOLINTEND
