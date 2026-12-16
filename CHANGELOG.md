@@ -59,6 +59,10 @@ Next
   @pcbeingused333. See #1401.
 
 ### Dom
+- Bugfix: `Canvas::DrawBlockOff` and `Canvas::DrawBlockToggle` now act on the
+  same quadrant as `Canvas::DrawBlockOn`. The top-right and bottom-left
+  quadrants used to be swapped, so erasing or toggling them affected the
+  wrong quadrant.
 - Bugfix: `canvas` now only renders cells that were actually drawn, preserving
   underlying content when layered with `dbox`. Use `canvas(...) | clear_under`
   to clear the background. See #811.
