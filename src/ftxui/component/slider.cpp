@@ -14,7 +14,6 @@
 #include "ftxui/component/mouse.hpp"  // for Mouse, Mouse::Left, Mouse::Pressed, Mouse::Released
 #include "ftxui/dom/elements.hpp"  // for operator|, text, Element, xflex, hbox, color, underlined, reflect, Decorator, dim, vcenter, focus, nothing, select, yflex, gaugeDirection
 #include "ftxui/screen/box.hpp"    // for Box
-#include "ftxui/screen/color.hpp"  // for Color, Color::GrayDark, Color::White
 #include "ftxui/util/ref.hpp"      // for ConstRef, Ref, ConstStringRef
 
 namespace ftxui {
@@ -53,12 +52,49 @@ class SliderBase : public SliderOption<T>, public ComponentBase {
       : SliderOption<T>(std::move(options)) {}
 
   Element OnRender() override {
-    auto gauge_color =
-        Focused() ? color(this->color_active) : color(this->color_inactive);
+    auto gauge_color = (Focused() || mouse_hover_)
+                           ? color(this->color_active)
+                           : color(this->color_inactive);
     const float percent =
         float(this->value() - this->min()) / float(this->max() - this->min());
-    return gaugeDirection(percent, this->direction) |
-           flexDirection(this->direction) | reflect(gauge_box_) | gauge_color;
+    auto gauge = gaugeDirection(percent, this->direction) | reflect(gauge_box_);
+
+    if (this->label->empty()) {
+      return gauge | gauge_color | reflect(box_) | focus;
+    }
+
+    Element element;
+    switch (this->direction) {
+      case Direction::Left:
+      case Direction::Right: {
+        element = hbox({
+            text(this->label()) | dim | vcenter,
+            hbox({
+                text("["),
+                gauge,
+                text("]"),
+            }) | vcenter |
+                flexDirection(this->direction),
+        });
+        break;
+      }
+      case Direction::Up:
+      case Direction::Down: {
+        element = vbox({
+            text(this->label()) | dim | hcenter,
+            vbox({
+                text("⎴"),
+                gauge,
+                text("⎵"),
+            }) | hcenter |
+                flexDirection(this->direction),
+        });
+        break;
+      }
+    }
+
+    return element | gauge_color | flexDirection(this->direction) |
+           reflect(box_) | focus;
   }
 
   void OnDirection(Direction pressed) {
@@ -145,6 +181,8 @@ class SliderBase : public SliderOption<T>, public ComponentBase {
   }
 
   bool OnMouseEvent(Event event) {
+    mouse_hover_ = box_.Contain(event.mouse().x, event.mouse().y);
+
     if (captured_mouse_) {
       return OnCapturedMouseEvent(event);
     }
@@ -173,62 +211,10 @@ class SliderBase : public SliderOption<T>, public ComponentBase {
   bool Focusable() const final { return true; }
 
  private:
-  Box gauge_box_;
-  CapturedMouse captured_mouse_;
-};
-
-class SliderWithLabel : public ComponentBase {
- public:
-  SliderWithLabel(ConstStringRef label, Component inner)
-      : label_(std::move(label)) {
-    Add(std::move(inner));
-    SetActiveChild(ChildAt(0));
-  }
-
- private:
-  bool OnEvent(Event event) final {
-    if (ComponentBase::OnEvent(event)) {
-      return true;
-    }
-
-    if (!event.is_mouse()) {
-      return false;
-    }
-
-    mouse_hover_ = box_.Contain(event.mouse().x, event.mouse().y);
-
-    if (!mouse_hover_) {
-      return false;
-    }
-
-    if (!CaptureMouse(event)) {
-      return false;
-    }
-
-    return true;
-  }
-
-  Element OnRender() override {
-    auto gauge_color = (Focused() || mouse_hover_) ? color(Color::White)
-                                                   : color(Color::GrayDark);
-    auto element = hbox({
-                       text(label_()) | dim | vcenter,
-                       hbox({
-                           text("["),
-                           ComponentBase::Render() | underlined,
-                           text("]"),
-                       }) | vcenter |
-                           xflex,
-                   }) |
-                   gauge_color | xflex | reflect(box_);
-
-    element |= focus;
-    return element;
-  }
-
-  ConstStringRef label_;
   Box box_;
+  Box gauge_box_;
   bool mouse_hover_ = false;
+  CapturedMouse captured_mouse_;
 };
 
 }  // namespace
@@ -261,12 +247,12 @@ Component Slider(ConstStringRef label,
                  ConstRef<int> max,
                  ConstRef<int> increment) {
   SliderOption<int> option;
+  option.label = std::move(label);
   option.value = value;
   option.min = min;
   option.max = max;
   option.increment = increment;
-  auto slider = Make<SliderBase<int>>(option);
-  return Make<SliderWithLabel>(std::move(label), slider);
+  return Make<SliderBase<int>>(std::move(option));
 }
 
 Component Slider(ConstStringRef label,
@@ -275,12 +261,12 @@ Component Slider(ConstStringRef label,
                  ConstRef<float> max,
                  ConstRef<float> increment) {
   SliderOption<float> option;
+  option.label = std::move(label);
   option.value = value;
   option.min = min;
   option.max = max;
   option.increment = increment;
-  auto slider = Make<SliderBase<float>>(option);
-  return Make<SliderWithLabel>(std::move(label), slider);
+  return Make<SliderBase<float>>(std::move(option));
 }
 Component Slider(ConstStringRef label,
                  Ref<long> value,
@@ -288,12 +274,12 @@ Component Slider(ConstStringRef label,
                  ConstRef<long> max,
                  ConstRef<long> increment) {
   SliderOption<long> option;
+  option.label = std::move(label);
   option.value = value;
   option.min = min;
   option.max = max;
   option.increment = increment;
-  auto slider = Make<SliderBase<long>>(option);
-  return Make<SliderWithLabel>(std::move(label), slider);
+  return Make<SliderBase<long>>(std::move(option));
 }
 
 /// @brief A slider in any direction.
@@ -304,6 +290,7 @@ Component Slider(ConstStringRef label,
 /// auto screen = App::TerminalOutput();
 /// int value = 50;
 /// auto slider = Slider({
+///   .label = "Value:",
 ///   .value = &value,
 ///   .min = 0,
 ///   .max = 100,
