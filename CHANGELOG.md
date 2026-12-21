@@ -143,6 +143,9 @@ Next
   Translations are now built with the same header as the English docs, and the
   navigation script no longer clicks a link to the current page. Thanks
   @dfhx5694 and @beklauter. See #1230.
+- Bugfix: Stop WebAssembly examples and documentation demos from padding empty
+  `stdin` reads with NUL bytes, which flooded `component/print_key_press` with
+  spurious `Event::Custom` entries. Thanks @czrocklee. See #1415.
 
 7.0.3 (2026-08-06)
 ------------------
