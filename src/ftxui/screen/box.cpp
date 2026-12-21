@@ -28,14 +28,14 @@ Box Box::Union(Box a, Box b) {
   };
 }
 
-/// @return the width of the box.
+/// @return the width of the box, or 0 if x_min > x_max.
 int Box::Width() const {
-  return x_max - x_min;
+  return std::max(0, x_max - x_min + 1);
 }
 
-/// @return the height of the box.
+/// @return the height of the box, or 0 if y_min > y_max.
 int Box::Height() const {
-  return y_max - y_min;
+  return std::max(0, y_max - y_min + 1);
 }
 
 /// Shift the box by (x,y).
