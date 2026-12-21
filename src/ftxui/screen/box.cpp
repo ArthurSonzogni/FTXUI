@@ -28,6 +28,16 @@ Box Box::Union(Box a, Box b) {
   };
 }
 
+/// @return the width of the box.
+int Box::Width() const {
+  return x_max - x_min;
+}
+
+/// @return the height of the box.
+int Box::Height() const {
+  return y_max - y_min;
+}
+
 /// Shift the box by (x,y).
 /// @param x horizontal shift.
 /// @param y vertical shift.

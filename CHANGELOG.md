@@ -1,6 +1,9 @@
 Changelog
 =========
 
+### Screen
+- Feature: Add `Box::Width()` and `Box::Height()` for convenient dimension queries.
+
 Next
 ====
 

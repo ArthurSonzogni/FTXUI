@@ -23,6 +23,8 @@ struct FTXUI_EXPORT(SCREEN) Box {
 
   static auto Intersection(Box a, Box b) -> Box;
   static auto Union(Box a, Box b) -> Box;
+  int Width() const;
+  int Height() const;
   void Shift(int x, int y);
   bool Contain(int x, int y) const;
   bool IsEmpty() const;
