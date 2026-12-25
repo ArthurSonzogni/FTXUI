@@ -68,6 +68,10 @@ std::vector<WordBreakProperty> Utf8ToWordBreakProperty(std::string_view input);
 
 FTXUI_EXPORT(SCREEN)
 bool IsWordBreakingCharacter(std::string_view input, size_t glyph_index);
+
+namespace Terminal::detail {
+bool IsGraphemeClusteringEnabled();
+}  // namespace Terminal::detail
 }  // namespace ftxui
 
 #endif /* end of include guard: FTXUI_SCREEN_STRING_INTERNAL_HPP */

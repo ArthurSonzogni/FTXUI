@@ -348,6 +348,7 @@ enum class DECMode : std::uint16_t {
   kMouseSgrPixelsMode = 1016,
   kAlternateScreen = 1049,
   kSynchronizedOutput = 2026,
+  kGraphemeClustering = 2027,
 };
 
 // Device Status Report (DSR) {
@@ -371,6 +372,36 @@ std::string Serialize(const std::vector<DECMode>& parameters) {
 // DEC Private Mode Set (DECSET)
 std::string Set(const std::vector<DECMode>& parameters) {
   return CSI + "?" + Serialize(parameters) + "h";
+}
+
+// DEC Private Mode Request (DECRQM)
+std::string RequestMode(DECMode parameter) {
+  return CSI + "?" + std::to_string(int(parameter)) + "$p";
+}
+
+// Parse a DEC Private Mode Report (DECRPM) for mode 2027:
+//   ESC [ ? 2027 ; Ps $ y
+// Ps: 0 = not recognized, 1 = set, 2 = reset, 3 = permanently set,
+//     4 = permanently reset.
+bool ParseDecMode2027Report(const Event& event, int* status) {
+  const std::string& input = event.input();
+  constexpr std::string_view kPrefix = "\x1B[?2027;";
+  constexpr std::string_view kSuffix = "$y";
+  if (input.size() != kPrefix.size() + 1 + kSuffix.size()) {
+    return false;
+  }
+  if (input.compare(0, kPrefix.size(), kPrefix) != 0 ||
+      input.compare(kPrefix.size() + 1, kSuffix.size(), kSuffix) != 0) {
+    return false;
+  }
+  const char digit = input[kPrefix.size()];
+  if (digit < '0' || digit > '4') {
+    return false;
+  }
+  if (status != nullptr) {
+    *status = digit - '0';
+  }
+  return true;
 }
 
 // DEC Private Mode Reset (DECRST)
@@ -587,9 +618,8 @@ App::Internal::Internal(App* app,
     : public_(app),
       dimension_(dimension),
       use_alternative_screen_(use_alternative_screen),
-      terminal_input_parser([&](Event event) {
-        event_buffer.Push(std::move(event));
-      }),
+      terminal_input_parser(
+          [&](Event event) { event_buffer.Push(std::move(event)); }),
       cursor_position_request(this, [this] {
         TerminalSend(DeviceStatusReport(DSRMode::kCursor));
       }) {
@@ -950,6 +980,10 @@ void App::Internal::HandleTask(Component component, Task& task) {
         return;
       }
 
+      if (ParseDecMode2027Report(arg, nullptr)) {
+        return;
+      }
+
       if (arg.is_mouse()) {
         arg.mouse().x -= cursor_x_;
         arg.mouse().y -= cursor_y_;
@@ -1258,11 +1292,14 @@ void App::Internal::InstallTerminalInfo() {
     if (SupportsDECRQSS()) {
       TerminalSend(DECRQSS_DECSCUSR);
     }
-    TerminalSend("\033[>q");  // XTVERSION
-    TerminalSend("\033[>c");  // DA2
-    TerminalSend("\033[c");   // DA1
+    TerminalSend("\033[>q");                                  // XTVERSION
+    TerminalSend("\033[>c");                                  // DA2
+    TerminalSend(RequestMode(DECMode::kGraphemeClustering));  // DECRQM 2027
+    TerminalSend("\033[c");                                   // DA1
     TerminalFlush();
   }
+
+  int grapheme_clustering_mode = 0;
 
   // Wait for the cursor shape reply using the setup head.
   if (is_stdin_a_tty_ && is_stdout_a_tty_) {
@@ -1294,6 +1331,11 @@ void App::Internal::InstallTerminalInfo() {
         if (event.IsTerminalEmulator()) {
           terminal_emulator_name_ = event.TerminalEmulatorName();
           terminal_emulator_version_ = event.TerminalEmulatorVersion();
+        }
+
+        int mode_status = 0;
+        if (ParseDecMode2027Report(event, &mode_status)) {
+          grapheme_clustering_mode = mode_status;
         }
       }
 
@@ -1348,6 +1390,30 @@ void App::Internal::InstallTerminalInfo() {
     quirks.SetBlockCharacters(true);
     quirks.SetCursorHiding(true);
     quirks.SetComponentAscii(false);
+  }
+
+  const bool previous_grapheme_clustering = quirks.GraphemeClustering();
+  if (grapheme_clustering_mode == 1 || grapheme_clustering_mode == 3) {
+    quirks.SetGraphemeClustering(true);
+  } else if (grapheme_clustering_mode == 2) {
+    if (is_stdout_a_tty_) {
+      TerminalSend(Set({DECMode::kGraphemeClustering}));
+      TerminalFlush();
+    }
+    quirks.SetGraphemeClustering(true);
+    on_exit_functions.emplace([this, previous_grapheme_clustering] {
+      if (is_stdout_a_tty_) {
+        TerminalSend(Reset({DECMode::kGraphemeClustering}));
+      }
+      Terminal::Quirks exit_quirks = Terminal::GetQuirks();
+      exit_quirks.SetGraphemeClustering(previous_grapheme_clustering);
+      Terminal::SetQuirks(exit_quirks);
+    });
+  } else if (grapheme_clustering_mode == 0 &&
+             terminal_emulator_name_ == "kitty") {
+    // Kitty performs Unicode grapheme clustering natively by default without
+    // implementing DEC mode 2027.
+    quirks.SetGraphemeClustering(true);
   }
 
   Terminal::SetQuirks(quirks);

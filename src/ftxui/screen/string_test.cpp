@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 #include <string>  // for allocator, string
 #include "ftxui/screen/string_internal.hpp"
+#include "ftxui/screen/terminal.hpp"
 
 namespace ftxui {
 
@@ -30,13 +31,14 @@ TEST(StringTest, StringWidth) {
   EXPECT_EQ(2, string_width("a\1a"));
 
   // Fullwidth after Unicode 13:
-  EXPECT_EQ(2, string_width("🫃"));  // U+1FAC3 PREGNANT MAN, 14.0
-  EXPECT_EQ(2, string_width("🥹"));  // U+1F979 FACE HOLDING BACK TEARS, 14.0
-  EXPECT_EQ(2, string_width("🩵"));  // U+1FA75 LIGHT BLUE HEART, 15.0
-  EXPECT_EQ(2, string_width("🫎"));  // U+1FACE MOOSE, 15.0
+  EXPECT_EQ(2, string_width("🫃"));    // U+1FAC3 PREGNANT MAN, 14.0
+  EXPECT_EQ(2, string_width("🥹"));    // U+1F979 FACE HOLDING BACK TEARS, 14.0
+  EXPECT_EQ(2, string_width("🩵"));    // U+1FA75 LIGHT BLUE HEART, 15.0
+  EXPECT_EQ(2, string_width("🫎"));    // U+1FACE MOOSE, 15.0
   EXPECT_EQ(2, string_width("🫜"));  // U+1FADC ROOT VEGETABLE, 16.0
   EXPECT_EQ(2, string_width("🫯"));  // U+1FAEF FIGHT CLOUD, 17.0
-  EXPECT_EQ(2, string_width("☰"));  // U+2630 TRIGRAM FOR HEAVEN, reclassified in 16.0
+  EXPECT_EQ(
+      2, string_width("☰"));  // U+2630 TRIGRAM FOR HEAVEN, reclassified in 16.0
 
   // Emoji presentation selector (VS16) widens narrow glyphs:
   EXPECT_EQ(1, string_width("❤"));
@@ -44,7 +46,7 @@ TEST(StringTest, StringWidth) {
   EXPECT_EQ(3, string_width("❤️a"));
   EXPECT_EQ(2, string_width("#️⃣"));
   EXPECT_EQ(2, string_width("✊️"));  // Already fullwidth.
-  EXPECT_EQ(2, string_width("❤️️"));  // Repeated selector.
+  EXPECT_EQ(2, string_width("❤️️"));   // Repeated selector.
 
   // Invisible format characters: zero width space, word joiner, directional
   // marks, directional isolates, byte order mark.
@@ -223,6 +225,87 @@ TEST(StringTest, to_wstring) {
   // Regression test: check that std::string is correctly matched
   std::string std_str = "hello";
   EXPECT_EQ(to_wstring(std_str), L"hello");
+}
+
+namespace {
+struct ScopedGraphemeClustering {
+  explicit ScopedGraphemeClustering(bool enabled)
+      : previous_(Terminal::GetQuirks()) {
+    auto quirks = previous_;
+    quirks.SetGraphemeClustering(enabled);
+    Terminal::SetQuirks(quirks);
+  }
+  ~ScopedGraphemeClustering() { Terminal::SetQuirks(previous_); }
+  Terminal::Quirks previous_;
+};
+}  // namespace
+
+TEST(StringTest, GraphemeClusteringWidth) {
+  ScopedGraphemeClustering guard(true);
+
+  // ZWJ emoji sequences collapse to a single 2-cell glyph:
+  EXPECT_EQ(2, string_width("\U0001F469\u200D\U0001F4BB"));    // 👩‍💻
+  EXPECT_EQ(2, string_width("\u2764\uFE0F\u200D\U0001F525"));  // ❤️‍🔥
+  EXPECT_EQ(2, string_width(
+                   "\U0001F469\U0001F3FD\u200D\U0001F4BB"));  // 👩🏽‍💻
+  EXPECT_EQ(2, string_width("\U0001F3C3\u200D\u2640\uFE0F"));  // 🏃‍♀️
+  // Chained ZWJ family emoji:
+  EXPECT_EQ(2, string_width(
+                   "\U0001F468\u200D\U0001F469\u200D"
+                   "\U0001F467\u200D\U0001F466"));  // 👨‍👩‍👧‍👦
+
+  // Non-emoji ZWJ sequences do NOT merge:
+  EXPECT_EQ(2, string_width("a\u200Db"));
+  EXPECT_EQ(3, string_width("\U0001F469\u200Da"));
+  // Double ZWJ breaks GB11:
+  EXPECT_EQ(4, string_width("\U0001F469\u200D\u200D\U0001F4BB"));
+
+  // Regional indicator pairs (flags):
+  EXPECT_EQ(1, string_width("\U0001F1EB"));            // 🇫 (unpaired)
+  EXPECT_EQ(2, string_width("\U0001F1EB\U0001F1F7"));  // 🇫🇷
+  EXPECT_EQ(4, string_width("\U0001F1EB\U0001F1F7"
+                            "\U0001F1FA\U0001F1F8"));  // 🇫🇷🇺🇸
+  EXPECT_EQ(3, string_width("\U0001F1EB\U0001F1F7"
+                            "\U0001F1FA"));  // 🇫🇷🇺
+
+  // Narrow Extended_Pictographic + skin-tone modifier widens to 2 cells:
+  EXPECT_EQ(2, string_width("\u261D\U0001F3FD"));      // ☝🏽
+  EXPECT_EQ(2, string_width("\U0001F44B\U0001F3FD"));  // 👋🏽
+
+  // Soft hyphen is zero-width under Mode 2027:
+  EXPECT_EQ(2, string_width("a\u00ADb"));
+  EXPECT_EQ(3, string_width("\u00ADabc"));
+}
+
+TEST(StringTest, GraphemeClusteringGlyphsAndNavigation) {
+  ScopedGraphemeClustering guard(true);
+  using T = std::vector<std::string>;
+
+  // ZWJ emoji:
+  const std::string tech = "\U0001F469\u200D\U0001F4BB";
+  EXPECT_EQ(Utf8ToGlyphs(tech + "a"), T({tech, "", "a"}));
+  EXPECT_EQ(GlyphCount(tech + "a"), 2);
+  EXPECT_EQ(CellToGlyphIndex(tech + "a"), (std::vector<int>{0, 0, 1}));
+  EXPECT_EQ(GlyphIterate(tech + "a", 1), tech.size());
+  EXPECT_EQ(GlyphIterate(tech + "a", -1, tech.size()), 0u);
+  EXPECT_EQ(GlyphIterate(tech + "a", -1, tech.size() + 1), tech.size());
+
+  // Regional indicator flags:
+  const std::string fr = "\U0001F1EB\U0001F1F7";
+  const std::string us = "\U0001F1FA\U0001F1F8";
+  EXPECT_EQ(Utf8ToGlyphs(fr + us), T({fr, "", us, ""}));
+  EXPECT_EQ(GlyphCount(fr + us), 2);
+  EXPECT_EQ(CellToGlyphIndex(fr + us), (std::vector<int>{0, 0, 1, 1}));
+  EXPECT_EQ(GlyphIterate(fr + us, 1), fr.size());
+  EXPECT_EQ(GlyphIterate(fr + us, 2), fr.size() + us.size());
+  EXPECT_EQ(GlyphIterate(fr + us, -1, fr.size() + us.size()), fr.size());
+  EXPECT_EQ(GlyphIterate(fr + us, -1, fr.size()), 0u);
+
+  // Soft hyphen:
+  EXPECT_EQ(Utf8ToGlyphs("a\u00ADb"), T({"a\u00AD", "b"}));
+  EXPECT_EQ(GlyphCount("a\u00ADb"), 2);
+  EXPECT_EQ(GlyphIterate("a\u00ADb", 1), 3u);
+  EXPECT_EQ(GlyphIterate("a\u00ADb", -1, 3), 0u);
 }
 
 }  // namespace ftxui

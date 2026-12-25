@@ -551,6 +551,22 @@ TEST(App, SynchronizedOutput) {
 #endif
 }
 
+TEST(App, ConsumesDecMode2027Report) {
+  std::vector<Event> received;
+  auto component =
+      CatchEvent(Renderer([] { return text(""); }), [&](const Event& event) {
+        received.push_back(event);
+        return true;
+      });
+  auto screen = App::FixedSize(1, 1);
+  Loop loop(&screen, component);
+  screen.PostEvent(Event::Special("\x1B[?2027;2$y"));
+  screen.PostEvent(Event::Character('x'));
+  loop.RunOnce();
+  ASSERT_EQ(received.size(), 1u);
+  EXPECT_EQ(received[0], Event::Character('x'));
+}
+
 #if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 TEST(App, EscapeTimesOutAfterPipeHangup) {
   std::vector<Event> events;

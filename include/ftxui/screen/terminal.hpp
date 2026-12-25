@@ -65,6 +65,11 @@ class FTXUI_EXPORT(SCREEN) Quirks {
   Color ColorSupport() const;
   void SetColorSupport(Color v);
 
+  /// @brief Whether the terminal groups Unicode grapheme clusters (DEC mode
+  /// 2027), e.g. joining ZWJ emoji sequences and pairing flag indicators.
+  bool GraphemeClustering() const;
+  void SetGraphemeClustering(bool v);
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

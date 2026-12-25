@@ -797,5 +797,21 @@ TEST(Event, XTVERSION_Kitty) {
   EXPECT_EQ("0.39.1", received_events[0].TerminalEmulatorVersion());
 }
 
+TEST(Event, DECRPM_Mode2027) {
+  std::vector<Event> received_events;
+  auto parser = TerminalInputParser(
+      [&](Event event) { received_events.push_back(std::move(event)); });
+
+  const std::string reply = "\x1B[?2027;2$y";
+  for (char c : reply) {
+    parser.Add(c);
+  }
+  parser.Add('a');
+
+  ASSERT_EQ(2u, received_events.size());
+  EXPECT_EQ(received_events[0], Event::Special(reply));
+  EXPECT_EQ(received_events[1], Event::Character('a'));
+}
+
 }  // namespace ftxui
    // NOLINTEND
