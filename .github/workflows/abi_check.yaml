@@ -85,7 +85,7 @@ jobs:
           fi
 
       - name: Post comment
-        uses: marocchino/sticky-pull-request-comment@v3
+        uses: marocchino/sticky-pull-request-comment@v4
         with:
           path: abi_comment.md
 
