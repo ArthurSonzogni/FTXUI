@@ -10,7 +10,8 @@ Next
   that reads no input bytes at least 50 ms after the last byte. This can
   make Escape feel slower, especially on Windows and WebAssembly. Pressing
   Escape followed by `a` before the timeout is processed can produce Alt+A.
-  On Windows, key releases no longer restart the timeout.
+  On Windows, key releases no longer restart the timeout. Thanks @czrocklee.
+  See #1416.
 - Bugfix: Calling `Loop` several times on the same `App` drew the new frame
   over the previous one, leaving parts of it on screen. The new frame is now
   drawn below. A nested app that exits, or is suspended, before drawing
