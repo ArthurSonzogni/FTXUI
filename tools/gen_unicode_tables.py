@@ -23,6 +23,7 @@ ENUM = ROOT / "src/ftxui/screen/string_internal.hpp"
 
 UCD = "https://www.unicode.org/Public/UCD/latest/ucd/"
 EAST_ASIAN_WIDTH = "EastAsianWidth.txt"
+EMOJI_DATA = "emoji/emoji-data.txt"
 WORD_BREAK_PROPERTY = "auxiliary/WordBreakProperty.txt"
 
 PROLOGUE = """\
@@ -34,6 +35,7 @@ PROLOGUE = """\
 // Do not edit: re-run that script instead.
 //
 // https://www.unicode.org/Public/{version}/ucd/{width}
+// https://www.unicode.org/Public/{version}/ucd/{emoji_data}
 // https://www.unicode.org/Public/{version}/ucd/{word_break}
 //
 // Included by string.cpp from inside its anonymous namespace: Interval,
@@ -87,6 +89,12 @@ def full_width_intervals(text):
     return merge([(a, b, "W") for a, b, width in rows if width in ("W", "F")])
 
 
+def extended_pictographic_intervals(text):
+    rows = parse(text)
+    return merge([(a, b, "EP") for a, b, prop in rows
+                  if prop == "Extended_Pictographic"])
+
+
 def word_break_intervals(text):
     rows = parse(text)
     # The enum is the source of truth for the names, so the two cannot drift.
@@ -101,8 +109,8 @@ def word_break_intervals(text):
     return merge(rows)
 
 
-def emit_full_width(rows):
-    yield f"constexpr std::array<Interval, {len(rows)}> g_full_width_characters = {{{{"
+def emit_intervals(name, rows):
+    yield f"constexpr std::array<Interval, {len(rows)}> {name} = {{{{"
     for i in range(0, len(rows), 3):
         yield "    " + " ".join(f"{{0x{a:05x}, 0x{b:05x}}}," for a, b, _ in rows[i:i + 3])
     yield "}};"
@@ -121,19 +129,24 @@ def emit_word_break(rows):
 def main():
     width_text = fetch(EAST_ASIAN_WIDTH)
     width = full_width_intervals(width_text)
+    extended_pictographic = extended_pictographic_intervals(fetch(EMOJI_DATA))
     word_break = word_break_intervals(fetch(WORD_BREAK_PROPERTY))
 
     lines = [PROLOGUE.format(version=version(width_text),
                              width=EAST_ASIAN_WIDTH,
+                             emoji_data=EMOJI_DATA,
                              word_break=WORD_BREAK_PROPERTY), ""]
-    lines += emit_full_width(width)
+    lines += emit_intervals("g_full_width_characters", width)
+    lines += [""]
+    lines += emit_intervals("g_extended_pictographic", extended_pictographic)
     lines += [""]
     lines += emit_word_break(word_break)
     lines += ["", "// clang-format on"]
     OUTPUT.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     print(f"{OUTPUT.relative_to(ROOT)}: Unicode {version(width_text)}, "
-          f"{len(width)} full-width and {len(word_break)} word-break intervals")
+          f"{len(width)} full-width, {len(extended_pictographic)} "
+          f"extended-pictographic and {len(word_break)} word-break intervals")
 
 
 if __name__ == "__main__":

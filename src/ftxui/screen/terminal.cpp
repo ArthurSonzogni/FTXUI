@@ -2,6 +2,7 @@
 // Use of this source code is governed by the MIT license that can be found in
 // the LICENSE file.
 #include <algorithm>  // for std::search
+#include <atomic>     // for std::atomic
 #include <cctype>     // for std::tolower
 #include <initializer_list>
 #include <string>
@@ -32,6 +33,7 @@ namespace {
 
 std::unique_ptr<Terminal::Quirks> g_quirks;
 bool g_color_support_detected = false;
+std::atomic<bool> g_grapheme_clustering{false};
 
 bool& ColorSupportDetected() {
   return g_color_support_detected;
@@ -109,6 +111,7 @@ struct Quirks::Impl {
   bool cursor_hiding = true;
   bool component_ascii = false;
   Color color_support = Palette256;
+  bool grapheme_clustering = false;
 };
 
 Quirks::Quirks() : impl_(std::make_unique<Impl>()) {}
@@ -150,6 +153,13 @@ Color Quirks::ColorSupport() const {
 }
 void Quirks::SetColorSupport(Color v) {
   impl_->color_support = v;
+}
+
+bool Quirks::GraphemeClustering() const {
+  return impl_->grapheme_clustering;
+}
+void Quirks::SetGraphemeClustering(bool v) {
+  impl_->grapheme_clustering = v;
 }
 
 struct TerminalInfo::Impl {
@@ -227,7 +237,8 @@ Color TerminalInfo::ComputeColorSupport() const {
   return Terminal::Color::TrueColor;
 #endif
 #if defined(_WIN32)
-  // Check if we are running in a console, and if that console supports VT processing.
+  // Check if we are running in a console, and if that console supports VT
+  // processing.
   auto stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
   DWORD out_mode = 0;
   if (GetConsoleMode(stdout_handle, &out_mode)) {
@@ -374,8 +385,16 @@ Quirks GetQuirks() {
 /// @ingroup screen
 void SetQuirks(const Quirks& quirks) {
   GetQuirksInternal() = quirks;
+  g_grapheme_clustering.store(quirks.GraphemeClustering(),
+                              std::memory_order_relaxed);
   ColorSupportDetected() = true;
 }
+
+namespace detail {
+bool IsGraphemeClusteringEnabled() {
+  return g_grapheme_clustering.load(std::memory_order_relaxed);
+}
+}  // namespace detail
 
 }  // namespace Terminal
 }  // namespace ftxui
