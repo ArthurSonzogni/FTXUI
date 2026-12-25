@@ -64,6 +64,25 @@ constexpr auto g_extend_characters{[]() constexpr {
   return result;
 }()};
 
+// Characters terminals draw without moving the cursor, despite not being
+// WBP::Extend: invisible format characters, plus the vowels and the trailing
+// consonants of decomposed Hangul syllables. The latter are drawn in the two
+// cells of their leading consonant.
+constexpr std::array<Interval, 12> g_zero_width_characters = {{
+    {0x0061c, 0x0061c},  // Arabic letter mark
+    {0x01160, 0x011ff},  // Hangul Jamo vowels and trailing consonants
+    {0x0180e, 0x0180e},  // Mongolian vowel separator
+    {0x0200b, 0x0200b},  // Zero width space
+    {0x0200d, 0x0200f},  // Zero width joiner, directional marks
+    {0x0202a, 0x0202e},  // Directional embeddings and overrides
+    {0x02060, 0x0206f},  // Word joiner, invisible operators, isolates
+    {0x0d7b0, 0x0d7ff},  // Hangul Jamo Extended-B
+    {0x0feff, 0x0feff},  // Zero width no-break space (byte order mark)
+    {0x1bca0, 0x1bca3},  // Shorthand format controls
+    {0x1d173, 0x1d17a},  // Musical symbol format controls
+    {0xe0001, 0xe0001},  // Language tag
+}};
+
 // Find a codepoint inside a sorted list of Interval.
 template <size_t N>
 bool Bisearch(uint32_t ucs, const std::array<Interval, N>& table) {
@@ -248,7 +267,8 @@ bool EatCodePoint(std::wstring_view input,
 }
 
 bool IsCombining(uint32_t ucs) {
-  return Bisearch(ucs, g_extend_characters);
+  return Bisearch(ucs, g_extend_characters) ||
+         Bisearch(ucs, g_zero_width_characters);
 }
 
 bool IsFullWidth(uint32_t ucs) {

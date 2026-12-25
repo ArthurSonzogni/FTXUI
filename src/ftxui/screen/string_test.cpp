@@ -45,6 +45,25 @@ TEST(StringTest, StringWidth) {
   EXPECT_EQ(2, string_width("#️⃣"));
   EXPECT_EQ(2, string_width("✊️"));  // Already fullwidth.
   EXPECT_EQ(2, string_width("❤️️"));  // Repeated selector.
+
+  // Invisible format characters: zero width space, word joiner, directional
+  // marks, directional isolates, byte order mark.
+  EXPECT_EQ(2, string_width("a\u200Bb"));
+  EXPECT_EQ(2, string_width("a\u2060b"));
+  EXPECT_EQ(3, string_width("\u200Eabc\u200F"));
+  EXPECT_EQ(3, string_width("\u2068abc\u2069"));
+  EXPECT_EQ(3, string_width("\uFEFFabc"));
+
+  // The soft hyphen is visible:
+  EXPECT_EQ(3, string_width("a\u00ADb"));
+
+  // Zero width joiner. Each emoji takes two cells, the joiner takes none:
+  EXPECT_EQ(4, string_width("\U0001F469\u200D\U0001F4BB"));
+  EXPECT_EQ(4, string_width("\u2764\uFE0F\u200D\U0001F525"));
+
+  // Hangul, composed and decomposed:
+  EXPECT_EQ(4, string_width("\uD55C\uAE00"));
+  EXPECT_EQ(4, string_width("\u1112\u1161\u11AB\u1100\u1173\u11AF"));
 }
 
 TEST(StringTest, Utf8ToGlyphs) {
@@ -67,6 +86,12 @@ TEST(StringTest, Utf8ToGlyphs) {
   EXPECT_EQ(Utf8ToGlyphs("❤️a"), T({"❤️", "", "a"}));
   EXPECT_EQ(Utf8ToGlyphs("#️⃣"), T({"#️⃣", ""}));
   EXPECT_EQ(Utf8ToGlyphs("✊️"), T({"✊️", ""}));
+  // Zero width characters:
+  EXPECT_EQ(Utf8ToGlyphs("a\u200Bb"), T({"a\u200B", "b"}));
+  EXPECT_EQ(Utf8ToGlyphs("\U0001F469\u200D\U0001F4BB"),
+            T({"\U0001F469\u200D", "", "\U0001F4BB", ""}));
+  EXPECT_EQ(Utf8ToGlyphs("\u1112\u1161\u11ABa"),
+            T({"\u1112\u1161\u11AB", "", "a"}));
 }
 
 TEST(StringTest, GlyphCount) {
@@ -121,6 +146,10 @@ TEST(StringTest, GlyphIterate) {
   EXPECT_EQ(GlyphIterate("a\1a", 0), 0u);
   EXPECT_EQ(GlyphIterate("a\1a", 1), 2u);
   EXPECT_EQ(GlyphIterate("a\1a", 2), 3u);
+  // Zero width characters:
+  EXPECT_EQ(GlyphIterate("a\u200Bb", 1), 4u);
+  EXPECT_EQ(GlyphIterate("a\u200Bb", -1, 4), 0u);
+  EXPECT_EQ(GlyphIterate("\u1112\u1161\u11ABa", 1), 9u);
 }
 
 TEST(StringTest, CellToGlyphIndex) {
