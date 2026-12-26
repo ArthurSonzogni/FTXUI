@@ -598,6 +598,32 @@ TEST(GridboxTest, MissingCells) {
             "                    ");
 }
 
+TEST(GridboxTest, DynamicColumns) {
+  auto root = dynamic_grid({text("a"), text("long"), text("b"), text("c")});
+
+  Screen wide(10, 1);
+  Render(wide, root);
+  EXPECT_EQ(wide.ToString(), "a long b c");
+
+  Screen medium(6, 2);
+  Render(medium, root);
+  EXPECT_EQ(medium.ToString(), "a long\r\nb c   ");
+
+  Screen narrow(4, 4);
+  Render(narrow, root);
+  EXPECT_EQ(narrow.ToString(), "a   \r\nlong\r\nb   \r\nc   ");
+
+  Screen resized(10, 1);
+  Render(resized, root);
+  EXPECT_EQ(resized.ToString(), wide.ToString());
+}
+
+TEST(GridboxTest, DynamicEmpty) {
+  Screen screen(2, 1);
+  Render(screen, dynamic_grid({}));
+  EXPECT_EQ(screen.ToString(), "  ");
+}
+
 TEST(GridboxTest, Focus) {
   auto root = gridbox({
       {cell("1"), cell("2"), cell("3"), cell("4")},

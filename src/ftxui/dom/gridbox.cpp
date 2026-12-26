@@ -147,6 +147,80 @@ class GridBox : public Node {
   int y_size = 0;
   std::vector<Elements> lines_;
 };
+
+class DynamicGrid : public Node {
+ public:
+  explicit DynamicGrid(Elements items) : items_(std::move(items)) {
+    SetColumns(items_.size());
+  }
+
+  void SetBox(Box box) override {
+    Node::SetBox(box);
+    const size_t columns = ColumnsForWidth(box.x_max - box.x_min + 1);
+    reflow_ = columns != columns_;
+    if (reflow_) {
+      SetColumns(columns);
+      return;
+    }
+    children_.front()->SetBox(box);
+  }
+
+  void Check(Status* status) override {
+    Node::Check(status);
+    status->need_iteration |= reflow_;
+  }
+
+ private:
+  size_t ColumnsForWidth(int width) const {
+    // Each column needs at least its first cell and the preceding gap.
+    size_t columns = 0;
+    int remaining = width;
+    for (const auto& item : items_) {
+      remaining -= item->requirement().min_x;
+      if (remaining < 0) {
+        break;
+      }
+      ++columns;
+      --remaining;
+    }
+
+    for (; columns > 1; --columns) {
+      std::vector<int> widths(columns);
+      remaining = width - static_cast<int>(columns - 1);
+      for (size_t i = 0; i < items_.size(); ++i) {
+        int& current = widths[i % columns];
+        const int next = std::max(current, items_[i]->requirement().min_x);
+        remaining -= next - current;
+        if (remaining < 0) {
+          break;
+        }
+        current = next;
+      }
+      if (remaining >= 0) {
+        return columns;
+      }
+    }
+    return 1;
+  }
+
+  void SetColumns(size_t columns) {
+    columns_ = columns;
+    std::vector<Elements> rows;
+    for (size_t i = 0; i < items_.size(); ++i) {
+      if (i % columns == 0) {
+        rows.emplace_back();
+      } else {
+        rows.back().push_back(text(" "));
+      }
+      rows.back().push_back(items_[i]);
+    }
+    children_ = {gridbox(std::move(rows))};
+  }
+
+  Elements items_;
+  size_t columns_ = 0;
+  bool reflow_ = false;
+};
 }  // namespace
    //
 /// @brief A container displaying a grid of elements.
@@ -177,6 +251,15 @@ class GridBox : public Node {
 /// ```
 Element gridbox(std::vector<Elements> lines) {
   return std::make_shared<GridBox>(std::move(lines));
+}
+
+/// @brief Arrange elements in row order with one space between columns.
+/// Use as many columns as fit, sizing each to its widest element.
+Element dynamic_grid(Elements items) {
+  if (items.empty()) {
+    return emptyElement();
+  }
+  return std::make_shared<DynamicGrid>(std::move(items));
 }
 
 }  // namespace ftxui

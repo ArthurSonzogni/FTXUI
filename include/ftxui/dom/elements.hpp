@@ -150,6 +150,7 @@ FTXUI_EXPORT(DOM) Element dbox(Elements);
 FTXUI_EXPORT(DOM)
 Element flexbox(Elements, FlexboxConfig config = FlexboxConfig());
 FTXUI_EXPORT(DOM) Element gridbox(std::vector<Elements> lines);
+FTXUI_EXPORT(DOM) Element dynamic_grid(Elements items);
 
 FTXUI_EXPORT(DOM)
 Element hflow(Elements);  // Helper: default flexbox with row direction.
