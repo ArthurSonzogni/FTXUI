@@ -47,6 +47,8 @@ jobs:
             asset_path: build/ftxui*Darwin*
           - os: windows-latest
             asset_path: build/ftxui*Win64*
+          - os: windows-11-arm
+            asset_path: build/ftxui*win-arm64*
     runs-on: ${{ matrix.os }}
     steps:
       - name: Get number of CPU cores

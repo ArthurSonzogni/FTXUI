@@ -156,7 +156,7 @@ jobs:
           # Only installed when the coverage step below actually runs. It is a
           # slow chocolatey install of a third party download, so pull requests
           # must not depend on it being reachable.
-          opencppcoverage: ${{ contains(matrix.os, 'windows') && github.event_name != 'pull_request' }}
+          opencppcoverage: ${{ runner.os == 'Windows' && runner.arch != 'ARM64' && github.event_name != 'pull_request' }}
 
       - name: "Setup Ccache"
         uses: hendrikmuhs/ccache-action@v1.2
@@ -217,14 +217,15 @@ jobs:
       # minutes, against ~1 minute for the tests alone. Pull requests run the
       # tests bare; the Windows coverage report comes from the weekly full
       # matrix, which is the only other event scheduling a Windows job.
+      # OpenCppCoverage has no ARM64 support: Windows ARM64 always runs them bare.
       - name: Windows - Test
-        if: runner.os == 'Windows' && github.event_name == 'pull_request'
+        if: runner.os == 'Windows' && (github.event_name == 'pull_request' || runner.arch == 'ARM64')
         working-directory: ./build
         run: >
           ctest -C Debug --rerun-failed --output-on-failure;
 
       - name: Windows - Test and coverage
-        if: runner.os == 'Windows' && github.event_name != 'pull_request'
+        if: runner.os == 'Windows' && github.event_name != 'pull_request' && runner.arch != 'ARM64'
         working-directory: ./build
         run: >
           OpenCppCoverage.exe
@@ -234,7 +235,7 @@ jobs:
           ctest -C Debug --rerun-failed --output-on-failure;
 
       - name: Publish to codecov
-        if: runner.os != 'Windows' || github.event_name != 'pull_request'
+        if: runner.os != 'Windows' || (github.event_name != 'pull_request' && runner.arch != 'ARM64')
         uses: codecov/codecov-action@v7
         with:
           flags: ${{ runner.os }}

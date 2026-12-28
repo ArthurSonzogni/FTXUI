@@ -126,6 +126,8 @@ Next
   dimensions of a `Box` (or `0` when empty). Thanks @TPPPP72. See #1421.
 
 ### Build
+- Feature: Build and test on Windows ARM64 in CI, and release packages for it,
+  named `ftxui-<version>-win-arm64`. Thanks @nithin-aashik-mcw. See #1425.
 - Bugfix: Export `gaugeCharset()` from the `ftxui.dom` module. It was added to
   the headers, but never re-exported, so it was unreachable from
   `import ftxui;`. The nine `flex_factor()` decorators (`flex_factor`,
