@@ -112,6 +112,16 @@ Event Event::TerminalCapabilities(std::string_view input,
   return event;
 }
 
+/// @brief An event corresponding to a DEC private mode report (DECRPM).
+// static
+Event Event::DecModeReport(std::string_view input, int mode, int status) {
+  Event event;
+  event.input_ = std::string(input);
+  event.type_ = Type::DecModeReport;
+  event.data_.dec_mode = {mode, status};  // NOLINT
+  return event;
+}
+
 /// @brief Return the names of the terminal capabilities.
 std::vector<std::string> Event::TerminalCapabilityNames() const {
   if (type_ != Type::TerminalCapabilities) {
@@ -232,6 +242,21 @@ const std::string& Event::TerminalEmulatorName() const {
 /// @brief Return the terminal emulator version.
 const std::string& Event::TerminalEmulatorVersion() const {
   return *terminal_emulator_version_;
+}
+
+/// @brief Whether the event is a DEC private mode report (DECRPM).
+bool Event::IsDecModeReport() const {
+  return type_ == Type::DecModeReport;
+}
+
+/// @brief Return the DEC private mode number from a DECRPM report.
+int Event::DecMode() const {
+  return data_.dec_mode.mode;  // NOLINT
+}
+
+/// @brief Return the status value (Ps) from a DECRPM report.
+int Event::DecModeStatus() const {
+  return data_.dec_mode.status;  // NOLINT
 }
 
 /// @brief An custom event whose meaning is defined by the user of the library.
@@ -467,6 +492,10 @@ std::string Event::DebugString() const {
       out += "})";
       return out;
     }
+    case Type::DecModeReport:
+      return "Event::DecModeReport(" + input_ + ", " +
+             std::to_string(data_.dec_mode.mode) + ", " +
+             std::to_string(data_.dec_mode.status) + ")";
     default: {
       auto event_it = event_to_string.find(*this);
       if (event_it != event_to_string.end()) {

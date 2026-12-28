@@ -797,5 +797,30 @@ TEST(Event, XTVERSION_Kitty) {
   EXPECT_EQ("0.39.1", received_events[0].TerminalEmulatorVersion());
 }
 
+TEST(Event, DECRPM_Mode2027) {
+  std::vector<Event> received_events;
+  auto parser = TerminalInputParser(
+      [&](Event event) { received_events.push_back(std::move(event)); });
+
+  const std::string reply = "\x1B[?2027;2$y";
+  for (char c : reply) {
+    parser.Add(c);
+  }
+  // ANSI mode report (without '?') stays Event::Special:
+  const std::string ansi_reply = "\x1B[4;2$y";
+  for (char c : ansi_reply) {
+    parser.Add(c);
+  }
+  parser.Add('a');
+
+  ASSERT_EQ(3u, received_events.size());
+  EXPECT_TRUE(received_events[0].IsDecModeReport());
+  EXPECT_EQ(received_events[0].DecMode(), 2027);
+  EXPECT_EQ(received_events[0].DecModeStatus(), 2);
+  EXPECT_FALSE(received_events[1].IsDecModeReport());
+  EXPECT_EQ(received_events[1], Event::Special(ansi_reply));
+  EXPECT_EQ(received_events[2], Event::Character('a'));
+}
+
 }  // namespace ftxui
    // NOLINTEND

@@ -50,6 +50,7 @@ struct FTXUI_EXPORT(COMPONENT) Event {
                                 std::string version);
   static Event TerminalCapabilities(std::string_view,
                                     std::vector<int> capabilities);
+  static Event DecModeReport(std::string_view, int mode, int status);
 
   // --- Arrow ---
   static const Event ArrowLeft;
@@ -271,6 +272,10 @@ struct FTXUI_EXPORT(COMPONENT) Event {
   const std::vector<int>& TerminalCapabilities() const;
   std::vector<std::string> TerminalCapabilityNames() const;
 
+  bool IsDecModeReport() const;
+  int DecMode() const;
+  int DecModeStatus() const;
+
   // Debug
   std::string DebugString() const;
 
@@ -289,16 +294,22 @@ struct FTXUI_EXPORT(COMPONENT) Event {
     TerminalNameVersion,
     TerminalEmulator,
     TerminalCapabilities,
+    DecModeReport,
   };
   Type type_ = Type::Unknown;
   struct Cursor {
     int x = 0;
     int y = 0;
   };
+  struct DecModeState {
+    int mode = 0;
+    int status = 0;
+  };
 
   union {
     struct Mouse mouse;
     struct Cursor cursor;
+    struct DecModeState dec_mode;
     int cursor_shape;
     int terminal_version;
   } data_ = {};
