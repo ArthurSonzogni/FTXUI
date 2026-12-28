@@ -26,7 +26,8 @@
     {"tier": "push", "os": "ubuntu-latest",  "compiler": "llvm", "gcov_executable": "llvm-cov gcov"},
     {"tier": "pr",   "os": "ubuntu-latest",  "compiler": "gcc"},
     {"tier": "pr",   "os": "macos-latest",   "compiler": "llvm", "gcov_executable": "llvm-cov gcov"},
-    {"tier": "pr",   "os": "windows-latest", "compiler": "cl"}
+    {"tier": "pr",   "os": "windows-latest", "compiler": "cl"},
+    {"tier": "pr",   "os": "windows-11-arm", "compiler": "cl"}
   ],
 
   "meson": [

@@ -25,4 +25,10 @@ set(CPACK_PACKAGE_VERSION_MINOR ${PROJECT_VERSION_MINOR})
 set(CPACK_PACKAGE_VERSION_PATCH ${PROJECT_VERSION_PATCH})
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/LICENSE")
 
+# CPack names every 64-bit Windows package "win64", whatever the architecture.
+# Name the ARM64 ones differently, so that they do not clash with the x64 ones.
+if (WIN32 AND CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "ARM64")
+  set(CPACK_SYSTEM_NAME "win-arm64")
+endif()
+
 include(CPack)
