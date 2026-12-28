@@ -195,6 +195,13 @@ void TerminalInputParser::Send(TerminalInputParser::Output output) {
           std::move(pending_), std::move(output.terminal_capabilities)));
       pending_.clear();
       return;
+
+    case DEC_MODE_REPORT:
+      out_(Event::DecModeReport(std::move(pending_),
+                                output.dec_mode.mode,      // NOLINT
+                                output.dec_mode.status));  // NOLINT
+      pending_.clear();
+      return;
   }
   // NOT_REACHED().
 }
@@ -401,6 +408,7 @@ TerminalInputParser::Output TerminalInputParser::ParseCSI() {
   bool altered_less = false;
   bool altered_greater = false;
   bool altered_question = false;
+  int intermediate = 0;
   int argument = 0;
   std::vector<int> arguments;
   while (true) {
@@ -435,6 +443,12 @@ TerminalInputParser::Output TerminalInputParser::ParseCSI() {
       continue;
     }
 
+    if (Current() >= ' ' && Current() <= '/') {
+      intermediate =
+          (intermediate == 0) ? static_cast<int>(Current()) : -1;  // NOLINT
+      continue;
+    }
+
     // CSI is terminated by a character in the range 0x40–0x7E
     // (ASCII @A–Z[\]^_`a–z{|}~),
     if (Current() >= '@' && Current() <= '~' &&
@@ -455,6 +469,12 @@ TerminalInputParser::Output TerminalInputParser::ParseCSI() {
         case 'c':
           return ParseDeviceAttributes(altered_greater, altered_question,
                                        std::move(arguments));
+        case 'y':
+          if (altered_question && !altered_less && !altered_greater &&
+              intermediate == '$') {
+            return ParseDecModeReport(std::move(arguments));
+          }
+          return SPECIAL;
         default:
           return SPECIAL;
       }
@@ -609,6 +629,20 @@ TerminalInputParser::Output TerminalInputParser::ParseDeviceAttributes(
     return output;
   }
   return SPECIAL;
+}
+
+// NOLINTNEXTLINE
+TerminalInputParser::Output TerminalInputParser::ParseDecModeReport(
+    std::vector<int> arguments) {
+  // DEC Private Mode Report (DECRPM):
+  // ESC [ ? Pm ; Ps $ y
+  if (arguments.size() != 2) {
+    return SPECIAL;
+  }
+  Output output(DEC_MODE_REPORT);
+  output.dec_mode.mode = arguments[0];    // NOLINT
+  output.dec_mode.status = arguments[1];  // NOLINT
+  return output;
 }
 
 }  // namespace ftxui

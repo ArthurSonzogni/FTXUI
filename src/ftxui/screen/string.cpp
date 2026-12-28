@@ -133,6 +133,126 @@ bool Bisearch(uint32_t ucs, const std::array<C, N>& table, C* out) {
 // VARIATION SELECTOR-16 requests the emoji presentation of the preceding
 // character. Terminals draw it two cells wide.
 constexpr uint32_t kEmojiPresentationSelector = 0xFE0F;
+constexpr uint32_t kZeroWidthJoiner = 0x200D;
+constexpr uint32_t kSoftHyphen = 0x00AD;
+
+bool IsExtendedPictographic(uint32_t ucs) {
+  return Bisearch(ucs, g_extended_pictographic);
+}
+
+bool IsEmojiModifier(uint32_t ucs) {
+  return ucs >= 0x1F3FB && ucs <= 0x1F3FF;  // NOLINT
+}
+
+bool IsRegionalIndicator(uint32_t ucs) {
+  return ucs >= 0x1F1E6 && ucs <= 0x1F1FF;  // NOLINT
+}
+
+// Tracks grapheme cluster state across codepoints in a UTF-8 string.
+// When |grapheme_clustering| is true (DEC mode 2027), groups:
+// - ZWJ emoji sequences (UAX #29 GB11: ExtPic Extend* ZWJ x ExtPic)
+// - Regional indicator flag pairs (UAX #29 GB12/GB13: RI x RI)
+// - Emoji skin-tone modifiers widening a narrow ExtPic base
+// - Soft hyphen (U+00AD) as zero-width
+struct GraphemeState {
+  explicit GraphemeState(bool enabled) : grapheme_clustering(enabled) {}
+
+  enum class Action {
+    kIgnore,         // Zero-width format char with no preceding base glyph.
+    kContinue,       // Attach to current glyph (0 extra cells).
+    kContinueWiden,  // Attach to current glyph and widen it from 1 to 2 cells.
+    kNewNarrow,      // Start a new 1-cell glyph.
+    kNewWide,        // Start a new 2-cell glyph.
+  };
+
+  Action Step(uint32_t codepoint) {
+    if (codepoint == '\n') {
+      has_base_glyph = false;
+      last_glyph_narrow = false;
+      ri_odd = false;
+      zwj_state = ZwjState::kNone;
+      return Action::kNewNarrow;
+    }
+
+    if (ftxui::IsCombining(codepoint) ||
+        (grapheme_clustering && codepoint == kSoftHyphen)) {
+      ri_odd = false;
+
+      const bool is_extend = Bisearch(codepoint, g_extend_characters);
+      const bool was_ext_pic = (zwj_state == ZwjState::kExtPic);
+      if (grapheme_clustering) {
+        if (codepoint == kZeroWidthJoiner) {
+          zwj_state = was_ext_pic ? ZwjState::kExtPicZwj : ZwjState::kNone;
+        } else if (is_extend) {
+          if (zwj_state == ZwjState::kExtPicZwj) {
+            zwj_state = ZwjState::kNone;
+          }
+        } else {
+          zwj_state = ZwjState::kNone;
+        }
+      }
+
+      if (!has_base_glyph) {
+        return is_extend ? Action::kContinue : Action::kIgnore;
+      }
+
+      const bool widens =
+          (codepoint == kEmojiPresentationSelector) ||
+          (grapheme_clustering && was_ext_pic && IsEmojiModifier(codepoint));
+      if (widens && last_glyph_narrow) {
+        last_glyph_narrow = false;
+        return Action::kContinueWiden;
+      }
+      return Action::kContinue;
+    }
+
+    if (grapheme_clustering) {
+      if (zwj_state == ZwjState::kExtPicZwj &&
+          IsExtendedPictographic(codepoint)) {
+        zwj_state = ZwjState::kExtPic;
+        ri_odd = false;
+        if (last_glyph_narrow) {
+          last_glyph_narrow = false;
+          return Action::kContinueWiden;
+        }
+        return Action::kContinue;
+      }
+
+      if (IsRegionalIndicator(codepoint)) {
+        zwj_state = ZwjState::kNone;
+        if (ri_odd) {
+          ri_odd = false;
+          last_glyph_narrow = false;
+          return Action::kContinueWiden;
+        }
+        has_base_glyph = true;
+        ri_odd = true;
+        last_glyph_narrow = true;
+        return Action::kNewNarrow;
+      }
+
+      ri_odd = false;
+      zwj_state = IsExtendedPictographic(codepoint) ? ZwjState::kExtPic
+                                                    : ZwjState::kNone;
+    }
+
+    has_base_glyph = true;
+    if (ftxui::IsFullWidth(codepoint)) {
+      last_glyph_narrow = false;
+      return Action::kNewWide;
+    }
+
+    last_glyph_narrow = true;
+    return Action::kNewNarrow;
+  }
+
+  enum class ZwjState { kNone, kExtPic, kExtPicZwj };
+  bool grapheme_clustering = false;
+  bool has_base_glyph = false;
+  bool last_glyph_narrow = false;
+  bool ri_odd = false;
+  ZwjState zwj_state = ZwjState::kNone;
+};
 
 int codepoint_width(uint32_t ucs) {
   if (ftxui::IsControl(ucs)) {
@@ -346,7 +466,7 @@ int string_width(std::string_view input) {
   }
 
   int width = 0;
-  bool previous_narrow = false;
+  GraphemeState state(Terminal::detail::IsGraphemeClusteringEnabled());
   size_t start = 0;
   while (start < input.size()) {
     uint32_t codepoint = 0;
@@ -358,22 +478,18 @@ int string_width(std::string_view input) {
       continue;
     }
 
-    if (IsCombining(codepoint)) {
-      if (codepoint == kEmojiPresentationSelector && previous_narrow) {
-        previous_narrow = false;
+    switch (state.Step(codepoint)) {
+      case GraphemeState::Action::kIgnore:
+      case GraphemeState::Action::kContinue:
+        break;
+      case GraphemeState::Action::kContinueWiden:
+      case GraphemeState::Action::kNewNarrow:
         width += 1;
-      }
-      continue;
+        break;
+      case GraphemeState::Action::kNewWide:
+        width += 2;
+        break;
     }
-
-    if (IsFullWidth(codepoint)) {
-      previous_narrow = false;
-      width += 2;
-      continue;
-    }
-
-    previous_narrow = true;
-    width += 1;
   }
   return width;
 }
@@ -382,7 +498,7 @@ std::vector<std::string> Utf8ToGlyphs(std::string_view input) {
   std::vector<std::string> out;
   out.reserve(input.size());
   size_t last_glyph = 0;
-  bool last_glyph_narrow = false;
+  GraphemeState state(Terminal::detail::IsGraphemeClusteringEnabled());
   size_t start = 0;
   size_t end = 0;
   while (start < input.size()) {
@@ -400,71 +516,142 @@ std::vector<std::string> Utf8ToGlyphs(std::string_view input) {
       continue;
     }
 
-    // Combining characters are put with the previous glyph they are modifying.
-    if (IsCombining(codepoint)) {
-      if (!out.empty()) {
-        out[last_glyph] += append;
-      }
-      // The emoji presentation makes a narrow glyph take two cells.
-      if (codepoint == kEmojiPresentationSelector && last_glyph_narrow) {
-        last_glyph_narrow = false;
+    switch (state.Step(codepoint)) {
+      case GraphemeState::Action::kIgnore:
+        break;
+      case GraphemeState::Action::kContinue:
+        if (state.has_base_glyph && !out.empty()) {
+          out[last_glyph] += append;
+        }
+        break;
+      case GraphemeState::Action::kContinueWiden:
+        if (state.has_base_glyph && !out.empty()) {
+          out[last_glyph] += append;
+          out.emplace_back("");
+        }
+        break;
+      case GraphemeState::Action::kNewWide:
+        last_glyph = out.size();
+        out.emplace_back(append);
         out.emplace_back("");
-      }
-      continue;
+        break;
+      case GraphemeState::Action::kNewNarrow:
+        last_glyph = out.size();
+        out.emplace_back(append);
+        break;
     }
-
-    last_glyph = out.size();
-
-    // Fullwidth characters take two cells. The second is made of the empty
-    // string to reserve the space the first is taking.
-    if (IsFullWidth(codepoint)) {
-      last_glyph_narrow = false;
-      out.emplace_back(append);
-      out.emplace_back("");
-      continue;
-    }
-
-    // Normal characters:
-    last_glyph_narrow = true;
-    out.emplace_back(append);
   }
   return out;
 }
 
 size_t GlyphPrevious(std::string_view input, size_t start) {
-  while (true) {
-    if (start == 0) {
-      return 0;
+  const bool grapheme_clustering =
+      Terminal::detail::IsGraphemeClusteringEnabled();
+  if (!grapheme_clustering) {
+    while (true) {
+      if (start == 0) {
+        return 0;
+      }
+      start--;
+
+      // Skip the UTF8 continuation bytes.
+      if ((input[start] & 0b1100'0000) == 0b1000'0000) {
+        continue;
+      }
+
+      uint32_t codepoint = 0;
+      size_t end = 0;
+      const bool eaten = EatCodePoint(input, start, &end, &codepoint);
+
+      // Ignore invalid, control characters and combining characters.
+      if (!eaten || IsControl(codepoint) || IsCombining(codepoint)) {
+        continue;
+      }
+
+      return start;
     }
-    start--;
-
-    // Skip the UTF8 continuation bytes.
-    if ((input[start] & 0b1100'0000) == 0b1000'0000) {
-      continue;
-    }
-
-    uint32_t codepoint = 0;
-    size_t end = 0;
-    const bool eaten = EatCodePoint(input, start, &end, &codepoint);
-
-    // Ignore invalid, control characters and combining characters.
-    if (!eaten || IsControl(codepoint) || IsCombining(codepoint)) {
-      continue;
-    }
-
-    return start;
   }
+
+  if (start == 0) {
+    return 0;
+  }
+
+  auto step_back = [&](size_t pos, uint32_t* ucs, bool* eaten) -> size_t {
+    while (pos > 0) {
+      pos--;
+      if ((input[pos] & 0b1100'0000) == 0b1000'0000) {
+        continue;
+      }
+      size_t end = 0;
+      *eaten = EatCodePoint(input, pos, &end, ucs);
+      return pos;
+    }
+    *eaten = false;
+    *ucs = 0;
+    return 0;
+  };
+
+  // Find a safe anchor at or before |start| where no grapheme cluster can
+  // span across, then step forward with GlyphNext().
+  size_t anchor = start;
+  while (anchor > 0) {
+    uint32_t codepoint = 0;
+    bool eaten = false;
+    anchor = step_back(anchor, &codepoint, &eaten);
+    if (!eaten || IsControl(codepoint) || IsCombining(codepoint) ||
+        codepoint == kSoftHyphen || IsRegionalIndicator(codepoint)) {
+      continue;
+    }
+    if (IsExtendedPictographic(codepoint)) {
+      // An Extended_Pictographic only joins leftwards when preceded by U+200D.
+      size_t peek = anchor;
+      bool preceded_by_zwj = false;
+      while (peek > 0) {
+        uint32_t prev_cp = 0;
+        bool prev_eaten = false;
+        peek = step_back(peek, &prev_cp, &prev_eaten);
+        if (!prev_eaten || IsControl(prev_cp)) {
+          continue;
+        }
+        preceded_by_zwj = (prev_cp == kZeroWidthJoiner);
+        break;
+      }
+      if (preceded_by_zwj) {
+        continue;
+      }
+    }
+    break;
+  }
+
+  size_t current = anchor;
+  while (current < start) {
+    const size_t next = GlyphNext(input, current);
+    if (next >= start || next <= current) {
+      return current;
+    }
+    current = next;
+  }
+  return current;
 }
 
 size_t GlyphNext(std::string_view input, size_t start) {
+  GraphemeState state(Terminal::detail::IsGraphemeClusteringEnabled());
   bool glyph_found = false;
   while (start < input.size()) {
     size_t end = 0;
     uint32_t codepoint = 0;
     const bool eaten = EatCodePoint(input, start, &end, &codepoint);
 
-    // Ignore invalid, control characters and combining characters.
-    if (!eaten || IsControl(codepoint) || IsCombining(codepoint)) {
+    // Ignore invalid and control characters.
+    if (!eaten || IsControl(codepoint)) {
+      start = end;
+      continue;
+    }
+
+    const auto action = state.Step(codepoint);
+    if (action == GraphemeState::Action::kIgnore ||
+        action == GraphemeState::Action::kContinue ||
+        action == GraphemeState::Action::kContinueWiden) {
       start = end;
       continue;
     }
@@ -498,7 +685,7 @@ size_t GlyphIterate(std::string_view input, int glyph_offset, size_t start) {
 
 std::vector<int> CellToGlyphIndex(std::string_view input) {
   int x = -1;
-  bool last_glyph_narrow = false;
+  GraphemeState state(Terminal::detail::IsGraphemeClusteringEnabled());
   std::vector<int> out;
   out.reserve(input.size());
   size_t start = 0;
@@ -513,40 +700,39 @@ std::vector<int> CellToGlyphIndex(std::string_view input) {
       continue;
     }
 
-    // Combining characters are put with the previous glyph they are modifying.
-    if (IsCombining(codepoint)) {
-      if (x == -1) {
+    switch (state.Step(codepoint)) {
+      case GraphemeState::Action::kIgnore:
+        break;
+      case GraphemeState::Action::kContinue:
+        if (x == -1) {
+          ++x;
+          out.push_back(x);
+        }
+        break;
+      case GraphemeState::Action::kContinueWiden:
+        if (x == -1) {
+          ++x;
+          out.push_back(x);
+        }
+        out.push_back(x);
+        break;
+      case GraphemeState::Action::kNewWide:
         ++x;
         out.push_back(x);
-      }
-      // The emoji presentation makes a narrow glyph take two cells.
-      if (codepoint == kEmojiPresentationSelector && last_glyph_narrow) {
-        last_glyph_narrow = false;
         out.push_back(x);
-      }
-      continue;
+        break;
+      case GraphemeState::Action::kNewNarrow:
+        ++x;
+        out.push_back(x);
+        break;
     }
-
-    // Fullwidth characters take two cells. The second is made of the empty
-    // string to reserve the space the first is taking.
-    if (IsFullWidth(codepoint)) {
-      last_glyph_narrow = false;
-      ++x;
-      out.push_back(x);
-      out.push_back(x);
-      continue;
-    }
-
-    // Normal characters:
-    last_glyph_narrow = true;
-    ++x;
-    out.push_back(x);
   }
   return out;
 }
 
 int GlyphCount(std::string_view input) {
   int size = 0;
+  GraphemeState state(Terminal::detail::IsGraphemeClusteringEnabled());
   size_t start = 0;
   size_t end = 0;
   while (start < input.size()) {
@@ -559,9 +745,14 @@ int GlyphCount(std::string_view input) {
       continue;
     }
 
+    const auto action = state.Step(codepoint);
+    if (action == GraphemeState::Action::kIgnore) {
+      continue;
+    }
     // Ignore combining characters, except when they don't have a preceding to
     // combine with.
-    if (IsCombining(codepoint)) {
+    if (action == GraphemeState::Action::kContinue ||
+        action == GraphemeState::Action::kContinueWiden) {
       if (size == 0) {
         size++;
       }
@@ -576,6 +767,7 @@ int GlyphCount(std::string_view input) {
 std::vector<WordBreakProperty> Utf8ToWordBreakProperty(std::string_view input) {
   std::vector<WordBreakProperty> out;
   out.reserve(input.size());
+  GraphemeState state(Terminal::detail::IsGraphemeClusteringEnabled());
   size_t start = 0;
   size_t end = 0;
   while (start < input.size()) {
@@ -591,8 +783,11 @@ std::vector<WordBreakProperty> Utf8ToWordBreakProperty(std::string_view input) {
       continue;
     }
 
-    // Ignore combining characters.
-    if (IsCombining(codepoint)) {
+    const auto action = state.Step(codepoint);
+    // Ignore combining / continuation characters.
+    if (action == GraphemeState::Action::kIgnore ||
+        action == GraphemeState::Action::kContinue ||
+        action == GraphemeState::Action::kContinueWiden) {
       continue;
     }
 

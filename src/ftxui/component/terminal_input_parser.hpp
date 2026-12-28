@@ -36,12 +36,18 @@ class TerminalInputParser {
     TERMINAL_NAME_VERSION,
     TERMINAL_EMULATOR,
     TERMINAL_CAPABILITIES,
+    DEC_MODE_REPORT,
     SPECIAL,
   };
 
   struct CursorPosition {
     int x;
     int y;
+  };
+
+  struct DecMode {
+    int mode;
+    int status;
   };
 
   struct TerminalNameVersion {
@@ -63,6 +69,7 @@ class TerminalInputParser {
     union {
       Mouse mouse;
       CursorPosition cursor{};
+      DecMode dec_mode;
       int cursor_shape;
       int terminal_version;
     };
@@ -86,6 +93,7 @@ class TerminalInputParser {
   Output ParseDeviceAttributes(bool altered_greater,
                                bool altered_question,
                                std::vector<int> arguments);
+  Output ParseDecModeReport(std::vector<int> arguments);
 
   std::function<void(Event)> out_;
   int position_ = -1;

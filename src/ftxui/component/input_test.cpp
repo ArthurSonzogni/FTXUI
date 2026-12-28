@@ -8,10 +8,11 @@
 #include "ftxui/component/component_options.hpp"  // for InputOption
 #include "ftxui/component/event.hpp"  // for Event, Event::ArrowRightCtrl, Event::ArrowLeftCtrl, Event::ArrowLeft, Event::ArrowRight, Event::ArrowDown, Event::ArrowUp, Event::Delete, Event::Backspace, Event::Return, Event::End, Event::Home
 #include "ftxui/component/mouse.hpp"  // for Mouse, Mouse::Button, Mouse::Left, Mouse::Motion, Mouse::Pressed
-#include "ftxui/dom/elements.hpp"   // for Fit
-#include "ftxui/dom/node.hpp"       // for Render
-#include "ftxui/screen/screen.hpp"  // for Fixed, Screen, Cell
-#include "ftxui/util/ref.hpp"       // for Ref
+#include "ftxui/dom/elements.hpp"     // for Fit
+#include "ftxui/dom/node.hpp"         // for Render
+#include "ftxui/screen/screen.hpp"    // for Fixed, Screen, Cell
+#include "ftxui/screen/terminal.hpp"  // for GetQuirks, SetQuirks, Quirks
+#include "ftxui/util/ref.hpp"         // for Ref
 #include "gtest/gtest.h"  // for AssertionResult, Message, TestPartResult, EXPECT_EQ, EXPECT_TRUE, Test, EXPECT_FALSE, TEST
 
 namespace ftxui {
@@ -1141,6 +1142,49 @@ TEST(InputTest, NestedRendererCursorVisibility) {
 
   // Bug #1220: Cursor should not be hidden on the second nested component.
   EXPECT_NE(screen3.cursor().shape, Screen::Cursor::Hidden);
+}
+
+TEST(InputTest, GraphemeClusterMouseAndVerticalNavigation) {
+  const auto previous_quirks = Terminal::GetQuirks();
+  auto quirks = previous_quirks;
+  quirks.SetGraphemeClustering(true);
+  Terminal::SetQuirks(quirks);
+  struct RestoreQuirks {
+    Terminal::Quirks saved;
+    ~RestoreQuirks() { Terminal::SetQuirks(saved); }
+  } restore{previous_quirks};
+
+  // Clicking column 2 (past a 2-cell flag cluster whose first codepoint is
+  // narrow) must advance to EOF without looping forever.
+  {
+    std::string content = "\U0001F1EB\U0001F1F7";  // 🇫🇷 (8 bytes, 2 cells)
+    int cursor_position = 0;
+    auto input = Input(&content, {.cursor_position = &cursor_position});
+    auto screen = Screen::Create(Dimension::Fixed(10), Dimension::Fixed(1));
+    Render(screen, input->Render());
+
+    Mouse mouse;
+    mouse.button = Mouse::Left;
+    mouse.motion = Mouse::Pressed;
+    mouse.x = 2;
+    mouse.y = 0;
+    EXPECT_TRUE(input->OnEvent(Event::Mouse("", mouse)));
+    EXPECT_EQ(cursor_position, static_cast<int>(content.size()));
+  }
+
+  // Vertical cursor navigation preserves the 2-cell column width of a flag:
+  {
+    const std::string flag = "\U0001F1EB\U0001F1F7";
+    std::string content = flag + "x\n12y";
+    int cursor_position = static_cast<int>(flag.size());  // at 'x' (column 2)
+    auto input = Input(&content, {.cursor_position = &cursor_position});
+
+    EXPECT_TRUE(input->OnEvent(Event::ArrowDown));
+    EXPECT_EQ(content[cursor_position], 'y');
+
+    EXPECT_TRUE(input->OnEvent(Event::ArrowUp));
+    EXPECT_EQ(content[cursor_position], 'x');
+  }
 }
 
 }  // namespace ftxui

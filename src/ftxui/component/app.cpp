@@ -348,6 +348,7 @@ enum class DECMode : std::uint16_t {
   kMouseSgrPixelsMode = 1016,
   kAlternateScreen = 1049,
   kSynchronizedOutput = 2026,
+  kGraphemeClustering = 2027,
 };
 
 // Device Status Report (DSR) {
@@ -371,6 +372,43 @@ std::string Serialize(const std::vector<DECMode>& parameters) {
 // DEC Private Mode Set (DECSET)
 std::string Set(const std::vector<DECMode>& parameters) {
   return CSI + "?" + Serialize(parameters) + "h";
+}
+
+// DEC Private Mode Request (DECRQM)
+std::string RequestMode(DECMode parameter) {
+  return CSI + "?" + std::to_string(int(parameter)) + "$p";
+}
+
+// Kitty introduced full UAX #29 grapheme segmentation in version 0.42.0.
+bool IsKittyWithGraphemeClustering(std::string_view name,
+                                   std::string_view version) {
+  if (name != "kitty") {
+    return false;
+  }
+  const size_t dot = version.find('.');
+  if (dot == std::string_view::npos || dot == 0 || dot > 5) {
+    return false;
+  }
+  int major = 0;
+  for (size_t i = 0; i < dot; ++i) {
+    if (version[i] < '0' || version[i] > '9') {
+      return false;
+    }
+    major = major * 10 + (version[i] - '0');
+  }
+  size_t end = dot + 1;
+  while (end < version.size() && end - (dot + 1) <= 5 && version[end] >= '0' &&
+         version[end] <= '9') {
+    ++end;
+  }
+  if (end == dot + 1) {
+    return false;
+  }
+  int minor = 0;
+  for (size_t i = dot + 1; i < end; ++i) {
+    minor = minor * 10 + (version[i] - '0');
+  }
+  return major > 0 || minor >= 42;
 }
 
 // DEC Private Mode Reset (DECRST)
@@ -408,6 +446,10 @@ std::atomic<int> g_signal_exit_count = 0;  // NOLINT
 // Tracks whether the terminal is currently configured in raw mode.
 // Used to prevent double-restoration in emergency and normal exits.
 std::atomic<bool> g_terminal_is_raw{false};
+
+// Tracks whether this App enabled DEC mode 2027, so emergency signal
+// restoration resets it only when we turned it on.
+std::atomic<bool> g_reset_grapheme_clustering_on_crash{false};
 
 // Stores the last received deferred signal (e.g. SIGINT, SIGTERM) to be
 // re-raised during uninstallation/exit.
@@ -460,7 +502,9 @@ void RestoreTerminalEmergency() {
   if (!g_terminal_is_raw.exchange(false)) {
     return;
   }
+  const bool reset_2027 = g_reset_grapheme_clustering_on_crash.exchange(false);
 #if defined(_WIN32)
+  (void)reset_2027;
   if (g_has_original_console_mode) {
     auto stdout_handle = GetStdHandle(STD_OUTPUT_HANDLE);
     auto stdin_handle = GetStdHandle(STD_INPUT_HANDLE);
@@ -469,6 +513,11 @@ void RestoreTerminalEmergency() {
   }
 #else
   if (g_has_original_termios && g_tty_fd >= 0) {
+    if (reset_2027) {
+      const char reset_2027_seq[] = "\x1b[?2027l";
+      std::ignore =
+          write(STDOUT_FILENO, reset_2027_seq, sizeof(reset_2027_seq) - 1);
+    }
     const char restore_seq[] =
         "\x1b[?25h"    // Show cursor.
         "\x1b[?1049l"  // Switch to normal screen buffer.
@@ -587,9 +636,8 @@ App::Internal::Internal(App* app,
     : public_(app),
       dimension_(dimension),
       use_alternative_screen_(use_alternative_screen),
-      terminal_input_parser([&](Event event) {
-        event_buffer.Push(std::move(event));
-      }),
+      terminal_input_parser(
+          [&](Event event) { event_buffer.Push(std::move(event)); }),
       cursor_position_request(this, [this] {
         TerminalSend(DeviceStatusReport(DSRMode::kCursor));
       }) {
@@ -950,6 +998,10 @@ void App::Internal::HandleTask(Component component, Task& task) {
         return;
       }
 
+      if (arg.IsDecModeReport()) {
+        return;
+      }
+
       if (arg.is_mouse()) {
         arg.mouse().x -= cursor_x_;
         arg.mouse().y -= cursor_y_;
@@ -1258,11 +1310,14 @@ void App::Internal::InstallTerminalInfo() {
     if (SupportsDECRQSS()) {
       TerminalSend(DECRQSS_DECSCUSR);
     }
-    TerminalSend("\033[>q");  // XTVERSION
-    TerminalSend("\033[>c");  // DA2
-    TerminalSend("\033[c");   // DA1
+    TerminalSend("\033[>q");                                  // XTVERSION
+    TerminalSend("\033[>c");                                  // DA2
+    TerminalSend(RequestMode(DECMode::kGraphemeClustering));  // DECRQM 2027
+    TerminalSend("\033[c");                                   // DA1
     TerminalFlush();
   }
+
+  int grapheme_clustering_mode = 0;
 
   // Wait for the cursor shape reply using the setup head.
   if (is_stdin_a_tty_ && is_stdout_a_tty_) {
@@ -1294,6 +1349,11 @@ void App::Internal::InstallTerminalInfo() {
         if (event.IsTerminalEmulator()) {
           terminal_emulator_name_ = event.TerminalEmulatorName();
           terminal_emulator_version_ = event.TerminalEmulatorVersion();
+        }
+
+        if (event.IsDecModeReport() &&
+            event.DecMode() == static_cast<int>(DECMode::kGraphemeClustering)) {
+          grapheme_clustering_mode = event.DecModeStatus();
         }
       }
 
@@ -1348,6 +1408,44 @@ void App::Internal::InstallTerminalInfo() {
     quirks.SetBlockCharacters(true);
     quirks.SetCursorHiding(true);
     quirks.SetComponentAscii(false);
+  }
+
+  const bool previous_grapheme_clustering = quirks.GraphemeClustering();
+  bool enable_grapheme_clustering = false;
+  bool toggled_mode_2027 = false;
+
+  if (grapheme_clustering_mode == 1 || grapheme_clustering_mode == 3) {
+    enable_grapheme_clustering = true;
+  } else if (grapheme_clustering_mode == 2) {
+    enable_grapheme_clustering = true;
+    if (is_stdout_a_tty_) {
+      TerminalSend(Set({DECMode::kGraphemeClustering}));
+      TerminalFlush();
+      toggled_mode_2027 = true;
+      g_reset_grapheme_clustering_on_crash.store(true);
+    }
+  } else if (grapheme_clustering_mode == 0 &&
+             IsKittyWithGraphemeClustering(terminal_emulator_name_,
+                                           terminal_emulator_version_)) {
+    // Kitty (>= 0.42.0) performs Unicode grapheme clustering natively by
+    // default without implementing DEC mode 2027.
+    enable_grapheme_clustering = true;
+  }
+
+  if (enable_grapheme_clustering) {
+    quirks.SetGraphemeClustering(true);
+    on_exit_functions.emplace(
+        [this, previous_grapheme_clustering, toggled_mode_2027] {
+          if (toggled_mode_2027) {
+            g_reset_grapheme_clustering_on_crash.store(false);
+            if (is_stdout_a_tty_) {
+              TerminalSend(Reset({DECMode::kGraphemeClustering}));
+            }
+          }
+          Terminal::Quirks exit_quirks = Terminal::GetQuirks();
+          exit_quirks.SetGraphemeClustering(previous_grapheme_clustering);
+          Terminal::SetQuirks(exit_quirks);
+        });
   }
 
   Terminal::SetQuirks(quirks);

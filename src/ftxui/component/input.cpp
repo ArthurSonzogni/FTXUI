@@ -19,7 +19,7 @@
 #include "ftxui/dom/elements.hpp"  // for operator|, reflect, text, Element, xflex, hbox, Elements, frame, operator|=, vbox, focus, focusCursorBarBlinking, select
 #include "ftxui/screen/box.hpp"    // for Box
 #include "ftxui/screen/string.hpp"           // for string_width
-#include "ftxui/screen/string_internal.hpp"  // for GlyphNext, GlyphPrevious, WordBreakProperty, EatCodePoint, CodepointToWordBreakProperty, IsFullWidth, WordBreakProperty::ALetter, WordBreakProperty::CR, WordBreakProperty::Double_Quote, WordBreakProperty::Extend, WordBreakProperty::ExtendNumLet, WordBreakProperty::Format, WordBreakProperty::Hebrew_Letter, WordBreakProperty::Katakana, WordBreakProperty::LF, WordBreakProperty::MidLetter, WordBreakProperty::MidNum, WordBreakProperty::MidNumLet, WordBreakProperty::Newline, WordBreakProperty::Numeric, WordBreakProperty::Regional_Indicator, WordBreakProperty::Single_Quote, WordBreakProperty::WSegSpace, WordBreakProperty::ZWJ
+#include "ftxui/screen/string_internal.hpp"  // for GlyphNext, GlyphPrevious, WordBreakProperty, EatCodePoint, CodepointToWordBreakProperty, WordBreakProperty::ALetter, WordBreakProperty::CR, WordBreakProperty::Double_Quote, WordBreakProperty::Extend, WordBreakProperty::ExtendNumLet, WordBreakProperty::Format, WordBreakProperty::Hebrew_Letter, WordBreakProperty::Katakana, WordBreakProperty::LF, WordBreakProperty::MidLetter, WordBreakProperty::MidNum, WordBreakProperty::MidNumLet, WordBreakProperty::Newline, WordBreakProperty::Numeric, WordBreakProperty::Regional_Indicator, WordBreakProperty::Single_Quote, WordBreakProperty::WSegSpace, WordBreakProperty::ZWJ
 #include "ftxui/screen/util.hpp"             // for clamp
 #include "ftxui/util/ref.hpp"                // for StringRef, Ref
 
@@ -41,14 +41,14 @@ std::vector<std::string> SplitLines(std::string_view input) {
 }
 
 size_t GlyphWidth(std::string_view input, size_t iter) {
-  uint32_t ucs = 0;
-  if (!EatCodePoint(input, iter, &iter, &ucs)) {
+  if (iter >= input.size()) {
     return 0;
   }
-  if (IsFullWidth(ucs)) {
-    return 2;
+  const size_t next = GlyphNext(input, iter);
+  if (next <= iter) {
+    return 0;
   }
-  return 1;
+  return static_cast<size_t>(string_width(input.substr(iter, next - iter)));
 }
 
 bool IsWordCodePoint(uint32_t codepoint) {
@@ -670,15 +670,21 @@ class InputBase : public ComponentBase, public InputOption {
     for (int i = 0; i < new_cursor_line; ++i) {
       cursor_position() += static_cast<int>(lines[i].size() + 1);
     }
-    while (new_cursor_column > 0) {
+    while (new_cursor_column > 0 &&
+           cursor_position() < static_cast<int>(content().size()) &&
+           content()[cursor_position()] != '\n') {
+      const int next =
+          static_cast<int>(GlyphNext(content(), cursor_position()));
+      if (next <= cursor_position()) {
+        break;
+      }
       if (password()) {
         new_cursor_column -= 1;
       } else {
         new_cursor_column -=
             static_cast<int>(GlyphWidth(content(), cursor_position()));
       }
-      cursor_position() =
-          static_cast<int>(GlyphNext(content(), cursor_position()));
+      cursor_position() = next;
     }
 
     App::PostEventOrExecute(on_change);
