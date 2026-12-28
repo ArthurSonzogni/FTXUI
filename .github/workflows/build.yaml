@@ -156,7 +156,7 @@ jobs:
           # Only installed when the coverage step below actually runs. It is a
           # slow chocolatey install of a third party download, so pull requests
           # must not depend on it being reachable.
-          opencppcoverage: ${{ matrix.os == 'windows-latest' && github.event_name != 'pull_request' }}
+          opencppcoverage: ${{ runner.os == 'Windows' && runner.arch != 'ARM64' && github.event_name != 'pull_request' }}
 
       - name: "Setup Ccache"
         uses: hendrikmuhs/ccache-action@v1.2
