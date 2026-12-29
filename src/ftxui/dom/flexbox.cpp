@@ -54,10 +54,15 @@ FlexboxConfig Normalize(FlexboxConfig config) {
 
 class Flexbox : public Node {
  public:
-  Flexbox(Elements children, FlexboxConfig config)
+  Flexbox(Elements children,
+          FlexboxConfig config,
+          std::vector<flexbox_helper::BreakBefore> breaks = {},
+          bool has_filler = false)
       : Node(std::move(children)),
         config_(config),
-        config_normalized_(Normalize(config)) {
+        config_normalized_(Normalize(config)),
+        breaks_(std::move(breaks)),
+        has_filler_(has_filler) {
     requirement_.flex_grow_x = 1;
     requirement_.flex_grow_y = 0;
 
@@ -71,6 +76,33 @@ class Flexbox : public Node {
            config_.direction == FlexboxConfig::Direction::ColumnInversed;
   }
 
+  // Measure the space-separated words before using breaks inside them.
+  // Filling the end of a line with part of a word should not make the
+  // paragraph request more space from a flexible sibling.
+  int ParagraphWidth(int available = 0) const {
+    int width = 0;
+    int line = 0;
+    for (size_t i = 0; i < children_.size();) {
+      const int gap = i == 0 ? 0 : config_.gap_x;
+      int word = children_[i++]->requirement().min_x;
+      while (i < children_.size() &&
+             breaks_[i] != flexbox_helper::BreakBefore::Gap) {
+        word += children_[i++]->requirement().min_x;
+      }
+      line += gap + word;
+      if (available > 0 && line > available) {
+        line = word;
+      }
+      width = std::max(width, line);
+    }
+    // The original justified paragraph measures a gap before the filler
+    // if it fits. Keep that gap for sizing, but don't draw it or wrap on it.
+    if (has_filler_ && line + config_.gap_x <= available) {
+      width = std::max(width, line + config_.gap_x);
+    }
+    return width;
+  }
+
   void Layout(flexbox_helper::Global& global,
               bool compute_requirement = false) {
     global.blocks.reserve(children_.size());
@@ -78,6 +110,9 @@ class Flexbox : public Node {
       flexbox_helper::Block block;
       block.min_size_x = child->requirement().min_x;
       block.min_size_y = child->requirement().min_y;
+      if (!breaks_.empty()) {
+        block.break_before = breaks_[global.blocks.size()];
+      }
       if (!compute_requirement) {
         block.flex_grow_x = child->requirement().flex_grow_x;
         block.flex_grow_y = child->requirement().flex_grow_y;
@@ -101,7 +136,8 @@ class Flexbox : public Node {
       global_.size_x = 100000;  // NOLINT
       global_.size_y = asked_;
     } else {
-      global_.size_x = asked_;
+      // Measure a hidden paragraph as a single unwrapped line.
+      global_.size_x = !breaks_.empty() && asked_ <= 0 ? initial_size_ : asked_;
       global_.size_y = 100000;  // NOLINT
     }
     Layout(global_, true);
@@ -124,6 +160,10 @@ class Flexbox : public Node {
     }
     requirement_.min_x = box.x_max - box.x_min;
     requirement_.min_y = box.y_max - box.y_min;
+    if (!breaks_.empty()) {
+      // Share space as whole words, but use the wrapped lines for height.
+      requirement_.min_x = std::min(asked_, ParagraphWidth(asked_));
+    }
 
     // Find the selection:
     for (size_t i = 0; i < children_.size(); ++i) {
@@ -142,15 +182,32 @@ class Flexbox : public Node {
     Node::SetBox(box);
 
     const int asked_previous = asked_;
-    asked_ = std::min(asked_, IsColumnOriented() ? box.y_max - box.y_min + 1
-                                                 : box.x_max - box.x_min + 1);
+    const int available = IsColumnOriented() ? box.y_max - box.y_min + 1
+                                             : box.x_max - box.x_min + 1;
+    // Reflow paragraph text if the parent assigns a wider column.
+    asked_ = breaks_.empty() ? std::min(asked_, available) : available;
     need_iteration_ = (asked_ != asked_previous);
+    if (!breaks_.empty() && available <= 0) {
+      for (auto& child : children_) {
+        child->SetBox(box);
+      }
+      return;
+    }
 
     flexbox_helper::Global global;
     global.config = config_;
     global.size_x = box.x_max - box.x_min + 1;
     global.size_y = box.y_max - box.y_min + 1;
     Layout(global);
+
+    // A wider column can bring a stranded filler back onto the last line
+    // of text. Remeasure that paragraph without reserving the empty row.
+    if (has_filler_ && available > asked_ &&
+        global.lines.size() < global_.lines.size() &&
+        global_.lines.back().blocks.size() == 1) {
+      asked_ = available;
+      need_iteration_ = true;
+    }
 
     for (size_t i = 0; i < children_.size(); ++i) {
       auto& child = children_[i];
@@ -166,6 +223,12 @@ class Flexbox : public Node {
       child->SetBox(intersection);
 
       need_iteration_ |= (intersection != children_box);
+    }
+
+    // A flex sibling can change the available width after measurement.
+    // Select must then visit the lines that were actually laid out.
+    if (available != asked_previous) {
+      global_ = std::move(global);
     }
   }
 
@@ -213,21 +276,34 @@ class Flexbox : public Node {
     }
 
     if (status->iteration == 0) {
-      asked_ = 6000;  // NOLINT
+      asked_ = initial_size_;
       need_iteration_ = true;
     }
 
     status->need_iteration |= need_iteration_;
   }
 
-  int asked_ = 6000;  // NOLINT
   bool need_iteration_ = true;
   const FlexboxConfig config_;
   const FlexboxConfig config_normalized_;
+  const std::vector<flexbox_helper::BreakBefore> breaks_;
+  const bool has_filler_;
+  const int initial_size_ =
+      std::max(6000, breaks_.empty() ? 0 : ParagraphWidth());  // NOLINT
+  int asked_ = initial_size_;
   flexbox_helper::Global global_;
 };
 
 }  // namespace
+
+Element flexbox_helper::Paragraph(Elements children,
+                                  FlexboxConfig config,
+                                  std::vector<BreakBefore> breaks) {
+  const bool has_filler =
+      config.justify_content == FlexboxConfig::JustifyContent::SpaceBetween;
+  return std::make_shared<Flexbox>(std::move(children), config,
+                                   std::move(breaks), has_filler);
+}
 
 /// @brief A container displaying elements on row/columns and capable of
 /// wrapping on the next column/row when full.

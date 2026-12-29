@@ -98,7 +98,9 @@ void SetX(Global& global) {
   for (auto& line : global.lines) {
     std::vector<box_helper::Element> elements;
     elements.reserve(line.blocks.size());
+    int gaps = 0;
     for (auto* block : line.blocks) {
+      gaps += block->gap;
       box_helper::Element element;
       element.min_size = block->min_size_x;
       element.flex_grow =
@@ -110,16 +112,14 @@ void SetX(Global& global) {
       elements.push_back(element);
     }
 
-    box_helper::Compute(
-        &elements,
-        global.size_x - global.config.gap_x * (int(line.blocks.size()) - 1));
+    box_helper::Compute(&elements, global.size_x - gaps);
 
     int x = 0;
     for (size_t i = 0; i < line.blocks.size(); ++i) {
+      x += line.blocks[i]->gap;
       line.blocks[i]->x = x;
       line.blocks[i]->dim_x = elements[i].size;
       x += elements[i].size;
-      x += global.config.gap_x;
     }
   }
 
@@ -280,9 +280,17 @@ void JustifyContent(Global& g) {
       }
 
       case FlexboxConfig::JustifyContent::SpaceBetween: {
-        for (int i = (int)line.blocks.size() - 1; i >= 1; --i) {
+        // Keep punctuation attached when distributing extra space.
+        int slots = static_cast<int>(std::count_if(
+            line.blocks.begin() + 1, line.blocks.end(), [](const Block* b) {
+              return b->break_before != BreakBefore::Avoid;
+            }));
+        for (int i = (int)line.blocks.size() - 1; slots > 0; --i) {
           line.blocks[i]->x += remaining_space;
-          remaining_space = remaining_space * (i - 1) / i;
+          if (line.blocks[i]->break_before != BreakBefore::Avoid) {
+            remaining_space = remaining_space * (slots - 1) / slots;
+            --slots;
+          }
         }
         break;
       }
@@ -330,16 +338,39 @@ void Compute2(Global& global) {
   Compute3(global);
 }
 
+// Look ahead only at the start of a group. If even an empty row cannot
+// accommodate the group, allow it to wrap rather than clipping its text.
+int WrapWidth(const Global& global, size_t i) {
+  const auto& first = global.blocks[i];
+  int width = first.min_size_x;
+  if (first.break_before != BreakBefore::Avoid) {
+    while (++i < global.blocks.size() &&
+           global.blocks[i].break_before == BreakBefore::Avoid) {
+      width += global.blocks[i].min_size_x;
+    }
+  }
+  return width <= global.size_x ? width : first.min_size_x;
+}
+
 void Compute3(Global& global) {
   // Step 1: Lay out every elements into rows:
   {
     Line line;
     int x = 0;
-    for (auto& block : global.blocks) {
+    for (size_t i = 0; i < global.blocks.size(); ++i) {
+      auto& block = global.blocks[i];
+      block.gap = !line.blocks.empty() && block.break_before == BreakBefore::Gap
+                      ? global.config.gap_x
+                      : 0;
       // Does it fit the end of the row?
       // No? Then we need to start a new one:
-      if (x + block.min_size_x > global.size_x) {
+      // A single cell cannot hold a wide glyph. Keep whole words together
+      // there so a break cannot expose half a glyph on a new line.
+      const bool can_wrap =
+          block.break_before == BreakBefore::Gap || global.size_x >= 2;
+      if (can_wrap && x + block.gap + WrapWidth(global, i) > global.size_x) {
         x = 0;
+        block.gap = 0;
         if (!line.blocks.empty()) {
           global.lines.push_back(std::move(line));
         }
@@ -349,7 +380,7 @@ void Compute3(Global& global) {
       block.line = static_cast<int>(global.lines.size());
       block.line_position = static_cast<int>(line.blocks.size());
       line.blocks.push_back(&block);
-      x += block.min_size_x + global.config.gap_x;
+      x += block.gap + block.min_size_x;
     }
     if (!line.blocks.empty()) {
       global.lines.push_back(std::move(line));

@@ -149,7 +149,7 @@ void Selection::AddPart(std::string_view part, int y, int left, int right) {
     return;
   }
   [&] {
-    if (parts_.str().empty()) {
+    if (parts_.tellp() == 0) {
       parts_ << part;
       return;
     }
