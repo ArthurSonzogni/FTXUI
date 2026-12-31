@@ -3,6 +3,7 @@
 // the LICENSE file.
 #include <array>                      // for array
 #include <cstddef>                    // for size_t
+#include <cstdint>                    // for int8_t, uint32_t, uint8_t
 #include <ftxui/component/mouse.hpp>  // for Mouse, Mouse::Left, Mouse::Pressed, Mouse::Released
 #include <ftxui/dom/direction.hpp>  // for Direction, Direction::Down, Direction::Left, Direction::Right, Direction::Up
 #include <ftxui/dom/elements.hpp>   // for frame
@@ -241,6 +242,185 @@ TEST(SliderTest, LabeledSliderIsOneLineHigh) {
   EXPECT_EQ(screen.at(16, 1), "[");
   EXPECT_EQ(screen.at(29, 1), "]");
   EXPECT_EQ(screen.at(16, 2), "");
+}
+
+// The mouse can move past both ends of the gauge while dragging.
+TEST(SliderTest, DragUnsignedPastTheEnds) {
+  uint32_t value = 50;
+  Direction direction = Direction::Right;
+  auto drag = [&](int x, int y) {
+    auto slider = Slider<uint32_t>({
+        .value = &value,
+        .min = 10u,
+        .max = 110u,
+        .increment = 10u,
+        .direction = direction,
+    });
+    Screen screen(11, 11);
+    Render(screen, slider->Render());
+    EXPECT_TRUE(slider->OnEvent(MousePressed(5, 5)));
+    EXPECT_EQ(value, 60u);
+    EXPECT_TRUE(slider->OnEvent(MousePressed(x, y)));
+    return value;
+  };
+
+  direction = Direction::Right;
+  EXPECT_EQ(drag(-1, 5), 10u);
+  EXPECT_EQ(drag(20, 5), 110u);
+  direction = Direction::Left;
+  EXPECT_EQ(drag(-1, 5), 110u);
+  EXPECT_EQ(drag(20, 5), 10u);
+  direction = Direction::Down;
+  EXPECT_EQ(drag(5, -1), 10u);
+  EXPECT_EQ(drag(5, 20), 110u);
+  direction = Direction::Up;
+  EXPECT_EQ(drag(5, -1), 110u);
+  EXPECT_EQ(drag(5, 20), 10u);
+}
+
+TEST(SliderTest, KeyboardStopsAtTheLimitsOfTheType) {
+  int updated = 0;
+  uint8_t value = 250;
+  auto slider = Slider<uint8_t>({
+      .value = &value,
+      .min = uint8_t(0),
+      .max = uint8_t(255),
+      .increment = uint8_t(10),
+      .on_change = [&]() { updated++; },
+  });
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowRight));
+  EXPECT_EQ(value, 255);
+  EXPECT_FALSE(slider->OnEvent(Event::ArrowRight));
+  EXPECT_EQ(value, 255);
+  EXPECT_EQ(updated, 1);
+
+  value = 15;
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowLeft));
+  EXPECT_EQ(value, 5);
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowLeft));
+  EXPECT_EQ(value, 0);
+  EXPECT_FALSE(slider->OnEvent(Event::ArrowLeft));
+  EXPECT_EQ(value, 0);
+  EXPECT_EQ(updated, 3);
+}
+
+TEST(SliderTest, KeyboardSignedLimits) {
+  int8_t value = -120;
+  auto slider = Slider<int8_t>({
+      .value = &value,
+      .min = int8_t(-128),
+      .max = int8_t(127),
+      .increment = int8_t(10),
+  });
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowLeft));
+  EXPECT_EQ(value, -128);
+  EXPECT_FALSE(slider->OnEvent(Event::ArrowLeft));
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowRight));
+  EXPECT_EQ(value, -118);
+  value = 120;
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowRight));
+  EXPECT_EQ(value, 127);
+  EXPECT_FALSE(slider->OnEvent(Event::ArrowRight));
+}
+
+TEST(SliderTest, NegativeIncrement) {
+  int value = 50;
+  auto slider = Slider<int>({
+      .value = &value,
+      .min = 0,
+      .max = 100,
+      .increment = -10,
+  });
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowRight));
+  EXPECT_EQ(value, 40);
+  EXPECT_TRUE(slider->OnEvent(Event::ArrowLeft));
+  EXPECT_EQ(value, 50);
+}
+
+TEST(SliderTest, MouseLargeRange) {
+  int value = 0;
+  auto slider = Slider<int>({
+      .value = &value,
+      .min = -1'000'000'000,
+      .max = 1'000'000'000,
+      .increment = 1,
+  });
+  Screen screen(11, 1);
+  Render(screen, slider->Render());
+  EXPECT_TRUE(slider->OnEvent(MousePressed(9, 0)));
+  EXPECT_EQ(value, 800'000'000);
+  EXPECT_TRUE(slider->OnEvent(MousePressed(1, 0)));
+  EXPECT_EQ(value, -800'000'000);
+  EXPECT_TRUE(slider->OnEvent(MousePressed(10, 0)));
+  EXPECT_EQ(value, 1'000'000'000);
+}
+
+TEST(SliderTest, MouseFullRange) {
+  int8_t value = 0;
+  auto slider = Slider<int8_t>({
+      .value = &value,
+      .min = int8_t(-128),
+      .max = int8_t(127),
+      .increment = int8_t(1),
+  });
+  Screen screen(11, 1);
+  Render(screen, slider->Render());
+  EXPECT_TRUE(slider->OnEvent(MousePressed(0, 0)));
+  EXPECT_EQ(value, -128);
+  EXPECT_TRUE(slider->OnEvent(MousePressed(5, 0)));
+  EXPECT_EQ(value, -1);
+  EXPECT_TRUE(slider->OnEvent(MousePressed(10, 0)));
+  EXPECT_EQ(value, 127);
+}
+
+TEST(SliderTest, MouseFloat) {
+  float value = 0.F;
+  auto slider = Slider<float>({
+      .value = &value,
+      .min = -1.F,
+      .max = 1.F,
+      .increment = 0.1F,
+  });
+  Screen screen(11, 1);
+  Render(screen, slider->Render());
+  EXPECT_TRUE(slider->OnEvent(MousePressed(8, 0)));
+  EXPECT_FLOAT_EQ(value, 0.6F);
+  EXPECT_TRUE(slider->OnEvent(MousePressed(-3, 0)));
+  EXPECT_EQ(value, -1.F);
+}
+
+// The limits are reached exactly, despite the rounding errors.
+TEST(SliderTest, DragFloatPastTheEnd) {
+  float value = 0.F;
+  auto slider = Slider<float>({
+      .value = &value,
+      .min = -2.F,
+      .max = 0.1F,
+      .increment = 0.1F,
+      .direction = Direction::Left,
+  });
+  Screen screen(50, 1);
+  Render(screen, slider->Render());
+  EXPECT_TRUE(slider->OnEvent(MousePressed(5, 0)));
+  EXPECT_TRUE(slider->OnEvent(MousePressed(60, 0)));
+  EXPECT_EQ(value, -2.F);
+  EXPECT_TRUE(slider->OnEvent(MousePressed(-5, 0)));
+  EXPECT_EQ(value, 0.1F);
+}
+
+// There is no room to choose a value. This used to divide by zero.
+TEST(SliderTest, MouseOnASingleCell) {
+  int value = 50;
+  auto slider = Slider<int>({
+      .value = &value,
+      .min = 0,
+      .max = 100,
+      .increment = 10,
+  });
+  Screen screen(1, 1);
+  Render(screen, slider->Render());
+  EXPECT_TRUE(slider->OnEvent(MousePressed(0, 0)));
+  EXPECT_EQ(value, 50);
 }
 
 }  // namespace ftxui

@@ -2,8 +2,10 @@
 // Use of this source code is governed by the MIT license that can be found in
 // the LICENSE file.
 #include <algorithm>                              // for max, min
+#include <cstdint>                                // for uint64_t
 #include <ftxui/component/component_options.hpp>  // for SliderOption
 #include <ftxui/dom/direction.hpp>  // for Direction, Direction::Down, Direction::Left, Direction::Right, Direction::Up
+#include <type_traits>              // for conditional_t, is_integral_v
 #include <utility>                  // for move
 
 #include "ftxui/component/app.hpp"             // for Component
@@ -63,12 +65,20 @@ class SliderBase : public SliderOption<T>, public ComponentBase {
 
   void OnDirection(Direction pressed) {
     if (pressed == this->direction) {
-      this->value() += this->increment();
+      if (Reaches(this->value(), this->max())) {
+        this->value() = this->max();
+      } else {
+        this->value() += this->increment();
+      }
       return;
     }
 
     if (pressed == Opposite(this->direction)) {
-      this->value() -= this->increment();
+      if (Reaches(this->min(), this->value())) {
+        this->value() = this->min();
+      } else {
+        this->value() -= this->increment();
+      }
       return;
     }
   }
@@ -109,31 +119,16 @@ class SliderBase : public SliderOption<T>, public ComponentBase {
 
     T old_value = this->value();
     switch (this->direction) {
-      case Direction::Right: {
-        this->value() = this->min() + (event.mouse().x - gauge_box_.x_min) *
-                                          (this->max() - this->min()) /
-                                          (gauge_box_.x_max - gauge_box_.x_min);
-
+      case Direction::Right:
+      case Direction::Left:
+        SetFromPosition(event.mouse().x - gauge_box_.x_min,
+                        gauge_box_.x_max - gauge_box_.x_min);
         break;
-      }
-      case Direction::Left: {
-        this->value() = this->max() - (event.mouse().x - gauge_box_.x_min) *
-                                          (this->max() - this->min()) /
-                                          (gauge_box_.x_max - gauge_box_.x_min);
+      case Direction::Down:
+      case Direction::Up:
+        SetFromPosition(event.mouse().y - gauge_box_.y_min,
+                        gauge_box_.y_max - gauge_box_.y_min);
         break;
-      }
-      case Direction::Down: {
-        this->value() = this->min() + (event.mouse().y - gauge_box_.y_min) *
-                                          (this->max() - this->min()) /
-                                          (gauge_box_.y_max - gauge_box_.y_min);
-        break;
-      }
-      case Direction::Up: {
-        this->value() = this->max() - (event.mouse().y - gauge_box_.y_min) *
-                                          (this->max() - this->min()) /
-                                          (gauge_box_.y_max - gauge_box_.y_min);
-        break;
-      }
     }
 
     this->value() = std::max(this->min(), std::min(this->max(), this->value()));
@@ -173,6 +168,53 @@ class SliderBase : public SliderOption<T>, public ComponentBase {
   bool Focusable() const final { return true; }
 
  private:
+  // Holds the distance between any two values. It may not fit in T.
+  using Wide = std::conditional_t<std::is_integral_v<T>, uint64_t, T>;
+
+  // The distance from `low` to `high`, with `low <= high`.
+  static Wide Distance(T low, T high) {
+    return static_cast<Wide>(high) - static_cast<Wide>(low);
+  }
+
+  // Whether moving by one positive increment goes from `low` to at least
+  // `high`.
+  bool Reaches(T low, T high) {
+    const T step = this->increment();
+    return step > T(0) &&
+           (low >= high || Distance(low, high) <= static_cast<Wide>(step));
+  }
+
+  // Set the value from the mouse `position` along a gauge. `last` is the
+  // position of its last cell.
+  void SetFromPosition(int position, int last) {
+    if (last <= 0) {
+      return;  // Every value is drawn on the same cell.
+    }
+
+    const bool reversed = this->direction == Direction::Left ||  //
+                          this->direction == Direction::Up;
+    if (position <= 0 || position >= last) {
+      this->value() = (position <= 0) == reversed ? this->max() : this->min();
+      return;
+    }
+
+    const Wide width = static_cast<Wide>(last);
+    const Wide x = static_cast<Wide>(position);
+    const Wide range = Distance(this->min(), this->max());
+
+    Wide offset = 0;
+    if constexpr (std::is_integral_v<T>) {
+      // Same as `x * range / width`, without overflowing.
+      offset = range / width * x + range % width * x / width;
+    } else {
+      offset = x * range / width;
+    }
+
+    this->value() =
+        static_cast<T>(reversed ? static_cast<Wide>(this->max()) - offset
+                                : static_cast<Wide>(this->min()) + offset);
+  }
+
   Box gauge_box_;
   CapturedMouse captured_mouse_;
 };
