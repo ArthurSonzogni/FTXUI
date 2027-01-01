@@ -779,7 +779,7 @@ void Canvas::DrawBlockEllipseFilled(int x1,
   } while (x <= 0);
 
   while (y++ < r2) {
-    for (int yy = y1 + y; yy <= y1 - y; ++yy) {
+    for (int yy = y1 - y; yy <= y1 + y; ++yy) {
       DrawBlock(x1, 2 * yy, true, s);
     }
   }

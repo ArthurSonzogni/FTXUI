@@ -199,5 +199,19 @@ TEST(CanvasTest, DrawBlockOffAndToggleQuadrants) {
   }
 }
 
+TEST(CanvasTest, NarrowFilledEllipse) {
+  // The tips of a narrow ellipse must be filled, not only its middle.
+  for (const int radius_x : {0, 1}) {
+    Canvas points(6, 40);
+    points.DrawPointEllipseFilled(2, 20, radius_x, 16);
+    Canvas blocks(6, 40);
+    blocks.DrawBlockEllipseFilled(2, 20, radius_x, 16);
+    for (int y = 1; y < 9; ++y) {
+      EXPECT_NE(points.GetCell(1, y).character, Cell().character);
+      EXPECT_NE(blocks.GetCell(1, y).character, Cell().character);
+    }
+  }
+}
+
 }  // namespace ftxui
 // NOLINTEND
