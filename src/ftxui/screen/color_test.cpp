@@ -6,6 +6,7 @@
 #include <cstdlib>  // for std::getenv, setenv, unsetenv
 #include <optional>
 #include <string>
+#include "ftxui/screen/screen.hpp"
 #include "ftxui/screen/terminal.hpp"
 
 namespace ftxui {
@@ -205,6 +206,36 @@ TEST(ColorTest, ComputeColorSupport) {
 }
 
 #if !defined(_WIN32)
+TEST(ColorTest, LinuxConsoleBrightForeground) {
+  const ScopedClearEnv term("TERM");
+  const auto support = Terminal::ColorSupport();
+  Terminal::SetColorSupport(Terminal::Color::Palette16);
+  Screen screen(2, 1);
+  screen.CellAt(0, 0).foreground_color = Color::GreenLight;
+  screen.CellAt(1, 0).foreground_color = Color::Green;
+
+  setenv("TERM", "linux", 1);
+  EXPECT_EQ(screen.ToString(),
+            "\x1B[92m\x1B[49m \x1B[32m\x1B[49m\x1B[22m \x1B[39m\x1B[49m");
+
+  screen.CellAt(1, 0).bold = true;
+  EXPECT_EQ(
+      screen.ToString(),
+      "\x1B[92m\x1B[49m \x1B[1m\x1B[32m\x1B[49m \x1B[22m\x1B[39m\x1B[49m");
+
+  screen.CellAt(1, 0).bold = false;
+  screen.CellAt(0, 0).dim = screen.CellAt(1, 0).dim = true;
+  EXPECT_EQ(screen.ToString(),
+            "\x1B[2m\x1B[92m\x1B[49m \x1B[32m\x1B[49m\x1B[2m "
+            "\x1B[22m\x1B[39m\x1B[49m");
+
+  screen.CellAt(0, 0).dim = screen.CellAt(1, 0).dim = false;
+  setenv("TERM", "xterm", 1);
+  EXPECT_EQ(screen.ToString(),
+            "\x1B[92m\x1B[49m \x1B[32m\x1B[49m \x1B[39m\x1B[49m");
+  Terminal::SetColorSupport(support);
+}
+
 TEST(ColorTest, ComputeColorSupportWTSession) {
   const ScopedClearEnv no_color("NO_COLOR");
   const ScopedClearEnv wt_session("WT_SESSION");
