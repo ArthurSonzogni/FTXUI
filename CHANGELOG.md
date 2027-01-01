@@ -66,6 +66,8 @@ Next
   @pcbeingused333. See #1401.
 
 ### Dom
+- Bugfix: `Canvas::DrawBlockEllipseFilled` no longer leaves out the top and
+  bottom of narrow ellipses.
 - Bugfix: `Canvas::DrawBlockOff` and `Canvas::DrawBlockToggle` now act on the
   same quadrant as `Canvas::DrawBlockOn`. The top-right and bottom-left
   quadrants used to be swapped, so erasing or toggling them affected the
