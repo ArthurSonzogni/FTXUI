@@ -155,6 +155,15 @@ TEST(ColorTest, HSV) {
   EXPECT_EQ(Color::HSV(0, 255, 255).Print(false), "38;2;255;0;0");
 }
 
+TEST(ColorTest, ZeroSaturationIsGrayscale) {
+  EXPECT_EQ(Color::HSV(0, 0, 255), Color::RGB(255, 255, 255));
+  EXPECT_EQ(Color::HSV(90, 0, 1), Color::RGB(1, 1, 1));
+
+  const Color gray = Color::HSVA(128, 0, 127, 42);
+  EXPECT_EQ(gray, Color::RGBA(127, 127, 127, 42));
+  EXPECT_EQ(gray.GetAlpha(), 42);
+}
+
 TEST(ColorTest, ComputeColorSupport) {
 #if !defined(_WIN32)
   const ScopedClearEnv no_color("NO_COLOR");

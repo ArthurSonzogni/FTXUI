@@ -92,6 +92,10 @@ Next
   content, not the border. Thanks @alex-pat. See #1016.
 
 ### Screen
+- Bugfix: `Color::HSV` and `Color::HSVA` with zero saturation now return an
+  exact shade of gray regardless of hue (e.g. `Color::HSV(0, 0, 255)` returns
+  `(255, 255, 255)` instead of `(255, 254, 254)`). Thanks @saswopnil.
+  See #1428.
 - Feature: Only print the cells that changed since the previous frame. This
   reduces the output a lot, which matters over high-latency connections.
   `Screen::ToString(std::string&, const Screen& previous)` is added for this.

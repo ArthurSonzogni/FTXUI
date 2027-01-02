@@ -231,6 +231,10 @@ Color Color::RGBA(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha) {
 /// @param alpha The quantity of alpha [0,255]
 // static
 Color Color::HSVA(uint8_t h, uint8_t s, uint8_t v, uint8_t alpha) {
+  if (s == 0) {
+    return {v, v, v, alpha};
+  }
+
   uint8_t region = h / 43;                                        // NOLINT
   uint8_t remainder = (h - (region * 43)) * 6;                    // NOLINT
   uint8_t p = (v * (255 - s)) >> 8;                               // NOLINT
