@@ -66,6 +66,9 @@ Next
   @pcbeingused333. See #1401.
 
 ### Dom
+- Bugfix: `paragraph` now wraps Han and kana text at glyph boundaries without
+  inserting spaces, respecting common punctuation and small kana rules.
+  Thanks @Sense-Uesugi. See #320.
 - Bugfix: `Canvas::DrawBlockOff` and `Canvas::DrawBlockToggle` now act on the
   same quadrant as `Canvas::DrawBlockOn`. The top-right and bottom-left
   quadrants used to be swapped, so erasing or toggling them affected the
