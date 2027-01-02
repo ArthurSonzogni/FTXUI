@@ -16,6 +16,7 @@
 #include "ftxui/screen/string.hpp"    // for string_width
 #include "ftxui/screen/surface.hpp"   // for Surface
 #include "ftxui/screen/terminal.hpp"  // for Dimensions, Size
+#include "ftxui/screen/util.hpp"      // for util::GetEnv
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -78,6 +79,11 @@ void WindowsEmulateVT100Terminal() {
 // Position of a color sequence inside the output string. It refers to the
 // output instead of copying it, so tracking it costs no allocation.
 struct ColorSequence {
+  explicit ColorSequence(Terminal::Color support)
+      : linux_console(support == Terminal::Color::Palette16 &&
+                      std::string_view(util::GetEnv("TERM")) == "linux") {}
+
+  bool linux_console;
   size_t begin = 0;
   size_t size = 0;
 };
@@ -101,7 +107,9 @@ void UpdateCellStyle(const Screen* screen,
   }
 
   // Bold
-  if (FTXUI_UNLIKELY((next.bold ^ prev.bold) | (next.dim ^ prev.dim))) {
+  const bool intensity_changed =
+      (next.bold ^ prev.bold) | (next.dim ^ prev.dim);
+  if (FTXUI_UNLIKELY(intensity_changed)) {
     // BOLD_AND_DIM_RESET:
     if ((prev.bold && !next.bold) || (prev.dim && !next.dim)) {
       ss += "\x1B[22m";
@@ -167,6 +175,13 @@ void UpdateCellStyle(const Screen* screen,
           ss.compare(begin, size, ss, last_colors.begin, size) == 0) {
         ss.resize(begin);
       } else {
+        // Linux VT implements SGR 90-97 by setting bold. SGR 30-37 and
+        // 39 leave it set. Check the actual codes after color degradation.
+        if (last_colors.linux_console && !intensity_changed && !next.bold &&
+            last_colors.size != 0 && ss[last_colors.begin + 2] == '9' &&
+            ss[begin + 2] == '3') {
+          ss += next.dim ? "\x1B[2m" : "\x1B[22m";
+        }
         last_colors.begin = begin;
         last_colors.size = size;
       }
@@ -510,7 +525,7 @@ void Screen::ToString(std::string& ss) const {
   const Cell default_cell;
   const Cell* previous_cell_ref = &default_cell;
   const Terminal::Color color_support = Terminal::ColorSupport();
-  ColorSequence last_colors;
+  ColorSequence last_colors(color_support);
 
   for (int y = 0; y < dimy_; ++y) {
     // New line in between two lines.
@@ -564,7 +579,7 @@ void Screen::ToString(std::string& ss, const Screen& previous) const {
 
   const Cell default_cell;
   const Terminal::Color color_support = Terminal::ColorSupport();
-  ColorSequence last_colors;
+  ColorSequence last_colors(color_support);
   std::vector<bool> hidden;
   std::vector<bool> previous_hidden;
   int cursor_y = 0;
