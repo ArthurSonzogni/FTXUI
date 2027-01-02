@@ -5,6 +5,11 @@ Next
 ====
 
 ### Component
+- Bugfix: Fix integer overflows when moving a `Slider`. Dragging past the start
+  of an unsigned slider, or pressing an arrow key near the limits of its type,
+  used to jump to the opposite end. Large ranges gave a wrong value when using
+  the mouse, and clicking a slider one cell long divided by zero. Thanks
+  @mansur-akhmadi. See #1427.
 - Bugfix: Frequent polling could split an arrow key or a UTF-8 character
   arriving in multiple reads. A lone Escape now times out on the first poll
   that reads no input bytes at least 50 ms after the last byte. This can
