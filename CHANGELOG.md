@@ -92,8 +92,8 @@ Next
   content, not the border. Thanks @alex-pat. See #1016.
 
 ### Screen
-- On the Linux console, switching from a bright foreground to a normal
-  color no longer leaves the text bright. See #1430.
+- Bugfix: On the Linux console, switching from a bright foreground to a normal
+  color no longer leaves the text bright. Thanks @bishoe01. See #1430.
 - Feature: Only print the cells that changed since the previous frame. This
   reduces the output a lot, which matters over high-latency connections.
   `Screen::ToString(std::string&, const Screen& previous)` is added for this.
