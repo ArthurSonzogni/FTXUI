@@ -1,7 +1,7 @@
 // Copyright 2020 Arthur Sonzogni. All rights reserved.
 // Use of this source code is governed by the MIT license that can be found in
 // the LICENSE file.
-#include <algorithm>   // for min
+#include <algorithm>   // for max, min
 #include <functional>  // for function
 #include <memory>      // for __shared_ptr_access, make_unique
 #include <utility>     // for move
@@ -102,6 +102,13 @@ Dimensions Fit(Element& e, bool extend_beyond_screen) {
   Node::Status status;
   e->Check(&status);
   const int max_iteration = 20;
+  const auto assign = [&](Box bounds) {
+    e->SetBox(bounds);
+    status.need_iteration = false;
+    status.iteration++;
+    e->Check(&status);
+  };
+
   while (status.need_iteration && status.iteration < max_iteration) {
     e->ComputeRequirement();
 
@@ -112,21 +119,30 @@ Dimensions Fit(Element& e, bool extend_beyond_screen) {
       box.y_max = std::min(box.y_max, fullsize.dimy);
     }
 
-    e->SetBox(box);
-    status.need_iteration = false;
-    status.iteration++;
-    e->Check(&status);
+    assign(box);
 
     if (!status.need_iteration) {
       break;
     }
     // Increase the size of the box until it fits...
     box.x_max = std::min(e->requirement().min_x, fullsize.dimx);
-    box.y_max = e->requirement().min_y;
+  }
 
-    // ... but don't go beyond the screen size:
-    if (!extend_beyond_screen) {
-      box.y_max = std::min(box.y_max, fullsize.dimy);
+  // Keep the negotiated width. SetBox takes inclusive coordinates, so
+  // wrapping on the actual screen can require more rows. Start with fresh
+  // requirements just as Render does when distributing space among siblings.
+  if (box.x_max > 0 && box.y_max > 0 &&
+      (extend_beyond_screen || box.y_max < fullsize.dimy)) {
+    const int height = box.y_max;
+    status = {};
+    e->Check(&status);
+    while (status.need_iteration && status.iteration < max_iteration) {
+      e->ComputeRequirement();
+      box.y_max = std::max(height, e->requirement().min_y);
+      if (!extend_beyond_screen) {
+        box.y_max = std::min(box.y_max, fullsize.dimy);
+      }
+      assign({0, box.x_max - 1, 0, box.y_max - 1});
     }
   }
 
