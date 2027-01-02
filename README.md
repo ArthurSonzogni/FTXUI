@@ -423,6 +423,7 @@ Feel free to add your projects here:
 - [TUI_DB](https://github.com/klementii229/TUI_DB)
 - [Tpedia - Terminal Wikipedia](https://github.com/Float314/tpedia)
 - [TUIKit](https://github.com/skhelladi/TUIKit)
+- [donut](https://github.com/VergilSparda114514/donut)
 
 ### [cpp-best-practices/game_jam](https://github.com/cpp-best-practices/game_jam)
 
