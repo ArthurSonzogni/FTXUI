@@ -66,6 +66,9 @@ Next
   @pcbeingused333. See #1401.
 
 ### Dom
+- Feature: Add `dynamic_grid(Elements)` to lay out elements in a grid whose
+  column count adapts to the available width, sizing each column to its widest
+  element. Thanks @JohnAdib. See #1199.
 - Bugfix: `Canvas::DrawBlockOff` and `Canvas::DrawBlockToggle` now act on the
   same quadrant as `Canvas::DrawBlockOn`. The top-right and bottom-left
   quadrants used to be swapped, so erasing or toggling them affected the
